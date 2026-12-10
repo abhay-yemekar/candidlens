@@ -86,6 +86,12 @@ describe("slugifyKey", () => {
     expect(slugifyKey("  API  &  Design ")).toBe("api-design");
     expect(slugifyKey("")).toBe("criterion");
   });
+
+  it("trims separators at either end", () => {
+    expect(slugifyKey("—Ops & On-call—")).toBe("ops-on-call");
+    expect(slugifyKey("--- Testing ---")).toBe("testing");
+    expect(slugifyKey("!!!")).toBe("criterion");
+  });
 });
 
 describe("deriveRubric", () => {

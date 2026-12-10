@@ -67,7 +67,9 @@ export function slugifyKey(title: string): string {
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    // The line above leaves at most one hyphen at each end, so trimming
+    // needs no `+` (a `-+$` pattern backtracks on long runs of hyphens).
+    .replace(/^-|-$/g, "")
     .slice(0, 48);
   return slug.length > 0 ? slug : "criterion";
 }
