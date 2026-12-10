@@ -35,6 +35,17 @@ documented here. Format follows
   GHSA-hq66-cqwq-w95j (CVE-2026-16633), where a malicious PDF can run
   JavaScript in a viewer that runs document scripts. Text extraction
   runs none, so the exposure was low (#223).
+- Recording a candidate's demographics now needs the recruiter role or
+  above. Before, a viewer could change the data behind the bias report,
+  and the reply listed every answer on record, so any member could read
+  a candidate's portal answers. The reply is now just `{ "ok": true }`
+  (#228).
+- The database package no longer lists the deprecated `@better-auth/cli`,
+  which pulled better-auth 1.4.21 and drizzle-orm 0.41.0, versions with
+  critical and high advisories, into the lockfile. Neither reached the
+  app or the images (#228).
+- Criterion keys are trimmed without a regular expression that CodeQL
+  flags as slow on long runs of hyphens. The keys are unchanged (#228).
 
 ## [1.5.1] — 2026-11-20
 
