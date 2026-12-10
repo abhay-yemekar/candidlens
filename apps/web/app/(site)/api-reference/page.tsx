@@ -77,7 +77,7 @@ const ROUTES: Array<{ method: string; path: string; desc: string }> = [
   {
     method: "PUT",
     path: "/api/jobs/:id/candidates/:cid/demographics",
-    desc: "Candidate's opt-in demographics self-report",
+    desc: "Candidate's opt-in demographics self-report (recruiter or owner; answers are never returned)",
   },
   {
     method: "POST",
@@ -146,7 +146,7 @@ const ERRORS: Array<{ status: string; code: string; when: ReactNode }> = [
 const ROLES: Array<{ role: string; can: string }> = [
   {
     role: "viewer",
-    can: "Read jobs, rubrics, candidates, runs, the review table, search and the talent pool. Run a bias audit and record a demographics self-report.",
+    can: "Read jobs, rubrics, candidates, runs, the review table, search and the talent pool. Run a bias audit.",
   },
   {
     role: "hiring_manager",
@@ -154,7 +154,7 @@ const ROLES: Array<{ role: string; can: string }> = [
   },
   {
     role: "recruiter",
-    can: "Everything a viewer can, plus create and edit jobs and rubrics, upload and remove candidates, score, record decisions, override scores and create share links.",
+    can: "Everything a viewer can, plus create and edit jobs and rubrics, upload and remove candidates, score, record decisions, override scores, record a demographics self-report on a candidate's behalf and create share links.",
   },
   {
     role: "owner",

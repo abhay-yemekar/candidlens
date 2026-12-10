@@ -894,7 +894,7 @@ export const openApiDocument = {
       put: {
         tags: ["Bias audit"],
         summary:
-          "Record a candidate's self-reported value for one demographic dimension (e.g. `gender`, `race_ethnicity`). Merged per dimension; used only for aggregate adverse-impact math.",
+          "Record a candidate's self-reported value for one demographic dimension (e.g. `gender`, `race_ethnicity`). Merged per dimension; used only for aggregate adverse-impact math. Requires recruiter or owner. The reply never includes the answers on record.",
         parameters: [
           { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
           {
@@ -913,18 +913,9 @@ export const openApiDocument = {
           },
         }),
         responses: {
-          200: ok({
-            type: "object",
-            properties: {
-              ok: { type: "boolean" },
-              selfReported: {
-                type: "object",
-                additionalProperties: { type: "string" },
-                description: "Every dimension on record for the candidate after the merge.",
-              },
-            },
-          }),
+          200: ok({ type: "object", properties: { ok: { type: "boolean" } } }),
           400: errorResponse,
+          403: errorResponse,
           404: errorResponse,
         },
       },

@@ -4,7 +4,7 @@ import { appendAudit } from "@candidlens/orchestrator";
 import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
-import { requireAuth } from "../auth.js";
+import { ROLE_MIN, requireAuth } from "../auth.js";
 import { readJson } from "../http.js";
 import type { AppEnv } from "../types.js";
 import { loadOrgJob } from "./jobs.js";
@@ -25,11 +25,14 @@ const SelfReportSchema = z.object({
 /**
  * PUT /jobs/:jobId/candidates/:candidateId/demographics — record a
  * self-report for one dimension (mounted at /jobs/:jobId/candidates).
+ * Recruiters and owners only, like other writes. The reply never carries
+ * the stored answers: the portal promises candidates that hiring staff
+ * don't see them.
  */
 export function demographicsRoutes(): Hono<AppEnv> {
   const routes = new Hono<AppEnv>();
 
-  routes.put("/:candidateId/demographics", async (c) => {
+  routes.put("/:candidateId/demographics", requireAuth(ROLE_MIN.edit), async (c) => {
     const db = c.get("db");
     const auth = c.get("auth");
     const job = await loadOrgJob(db, c.req.param("jobId"), auth.orgId);
@@ -66,7 +69,7 @@ export function demographicsRoutes(): Hono<AppEnv> {
         set: { selfReported: merged, reportedAt: new Date() },
       });
 
-    return c.json({ ok: true, selfReported: merged });
+    return c.json({ ok: true });
   });
 
   return routes;

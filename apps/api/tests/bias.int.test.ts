@@ -5,8 +5,8 @@
  */
 
 import { createMockModel } from "@candidlens/core";
-import { auditLog, auth, createDb, organization } from "@candidlens/db";
-import { desc, eq } from "drizzle-orm";
+import { auditLog, auth, createDb, demographics, organization } from "@candidlens/db";
+import { desc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { deleteOrgCompletely } from "./helpers.js";
@@ -85,6 +85,29 @@ beforeAll(async () => {
     headers: new Headers({ cookie }),
   });
 });
+
+/** A new user who belongs to the test org with the given role, signed in. */
+async function memberCookie(role: string): Promise<string> {
+  const signUp = await auth.api.signUpEmail({
+    body: {
+      name: `Bias ${role}`,
+      email: `bias-${role}-${STAMP}@example.com`,
+      password: "Str0ng-Passw0rd!123",
+    },
+    returnHeaders: true,
+  });
+  const cookie = signUp.headers.get("set-cookie")?.split(";")[0] ?? "";
+  const userId = signUp.response.user.id;
+  await db.execute(
+    sql`insert into "member" ("id", "organization_id", "user_id", "role", "created_at")
+        values (${`m-${orgId}-${userId}`}, ${orgId}, ${userId}, ${role}, now())`,
+  );
+  await auth.api.setActiveOrganization({
+    body: { organizationId: orgId },
+    headers: new Headers({ cookie }),
+  });
+  return cookie;
+}
 
 afterAll(async () => {
   if (!available || orgId === "") return;
@@ -316,5 +339,39 @@ describe.skipIf(!available && allowSkip)("bias audit", () => {
     expect(entry?.action).toBe("bias_audit.generated");
     const payload = (entry?.payload ?? {}) as Record<string, unknown>;
     expect(payload["dimension"]).toBe("gender");
+  });
+
+  it("lets only recruiters and owners record demographics, and never returns the answers", async () => {
+    const list = await app.request(`/api/jobs/${jobId}/candidates`, { headers: authHeaders });
+    const cid = ((await list.json()) as { candidates: Array<{ id: string }> }).candidates[0]?.id;
+    if (!cid) throw new Error("fixture: no candidate");
+    const put = (cookie: string, value: string) =>
+      app.request(`/api/jobs/${jobId}/candidates/${cid}/demographics`, {
+        method: "PUT",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ dimension: "probe", value }),
+      });
+
+    // The owner's write succeeds, and the reply holds none of the answers on record.
+    const owner = await put(authHeaders["cookie"] ?? "", "owner");
+    expect(owner.status).toBe(200);
+    expect(await owner.json()).toEqual({ ok: true });
+
+    const probe = async () => {
+      const [row] = await db.select().from(demographics).where(eq(demographics.candidateId, cid));
+      return (row?.selfReported as Record<string, unknown> | undefined)?.["probe"];
+    };
+
+    for (const role of ["viewer", "hiring_manager"]) {
+      const res = await put(await memberCookie(role), role);
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { error: string }).error).toBe("forbidden");
+    }
+    expect(await probe()).toBe("owner");
+
+    const recruiter = await put(await memberCookie("recruiter"), "recruiter");
+    expect(recruiter.status).toBe(200);
+    expect(await recruiter.json()).toEqual({ ok: true });
+    expect(await probe()).toBe("recruiter");
   });
 });
