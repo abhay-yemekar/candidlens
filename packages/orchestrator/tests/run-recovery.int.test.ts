@@ -219,6 +219,20 @@ describe.skipIf(!available && allowSkip)("runs that don't go to plan", () => {
     expect((await getRun(summary.runId))?.failures?.[0]?.error).toContain("server stopped");
   });
 
+  it("is not cut short when the stop comes after the last candidate", async () => {
+    const server = new AbortController();
+    const { model } = createMockModel({ args: ANSWER });
+    const summary = await runBatch(db, model, input(), {
+      signal: server.signal,
+      onProgress: ({ completed, total }) => {
+        if (completed === total) server.abort();
+      },
+    });
+    expect(summary).toMatchObject({ scored: 5, failed: 0 });
+    // Saying "stopped" here sends the caller back for a retry of nobody.
+    expect(summary.stopped).toBeUndefined();
+  });
+
   it("refuses to retry a run that is still going", async () => {
     const [run] = await db
       .insert(scoringRuns)
