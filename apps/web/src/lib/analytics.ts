@@ -6,6 +6,7 @@
  * zero analytics. Autocapture is deliberately off: on a hiring product
  * we send explicit, meaningful product events only, never raw DOM data.
  */
+import { maskSecretLinksIn } from "@candidlens/core/secret-links";
 import posthog from "posthog-js";
 
 const KEY = process.env["NEXT_PUBLIC_POSTHOG_KEY"];
@@ -21,6 +22,12 @@ export function initPostHog(): void {
     // Never record sessions, even if replay is switched on in the PostHog
     // project: screens here show candidates' resumes and personal data.
     disable_session_recording: true,
+    // Share, report and portal pages carry their secret in the address, and
+    // every event carries the address: store the page, never the working link.
+    before_send: (event) => maskSecretLinksIn(event),
+    // No feature flags here. Without this call no project setting can turn on
+    // more capture, and no request skips before_send.
+    advanced_disable_flags: true,
     persistence: "localStorage+cookie",
   });
 }

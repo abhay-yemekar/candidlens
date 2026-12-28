@@ -43,6 +43,18 @@ documented here. Format follows
   even on the candidate side, where people check their own resume, and
   every member could read it through the API. Candidate-side checks are no
   longer saved on the server (#140).
+- Share, candidate report and portal links open without an account, so
+  their address is the key, and it was being copied elsewhere: to PostHog
+  with every page view, to the API's log, and to Sentry with an error.
+  Password reset links were in the API's log too. All three now get
+  `/share/[link]`. **Links opened before this version may still be in your
+  PostHog project and logs: revoke the ones you no longer need** (#258).
+- A failed database query put its values, such as a resume's text or an
+  email address, in the API's log and in Sentry. The query is still there,
+  its values are not (#258).
+- Link pages tell browsers not to pass their address to other sites, and
+  search engines not to list them. PostHog can no longer switch on more
+  capture from its project settings (#258).
 
 ## [1.5.3] — 2026-12-22
 
