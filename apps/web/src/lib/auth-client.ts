@@ -35,6 +35,21 @@ export function userTrack(user: Record<string, unknown> | null | undefined): Use
   return value === "recruiter" || value === "candidate" ? value : null;
 }
 
+/**
+ * The track as the server has it now, not as `useSession` has it cached.
+ * Null when signed out, never asked, or the session can't be read.
+ */
+export async function fetchFreshTrack(): Promise<UserTrack | null> {
+  try {
+    const res = await fetch(`${AUTH_BASE_URL}/api/auth/get-session`, { credentials: "include" });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { user?: Record<string, unknown> } | null;
+    return userTrack(data?.user);
+  } catch {
+    return null;
+  }
+}
+
 /** Persist the track choice on the user record. */
 export async function setUserTrack(track: UserTrack): Promise<void> {
   const updater = updateUser as unknown as (data: { track: string }) => Promise<unknown>;

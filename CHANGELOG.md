@@ -49,6 +49,12 @@ documented here. Format follows
 - One candidate's scores, evidence and audit entry are saved together. A
   database error partway left half a score that no retry could complete,
   and each retry called the model again (#256).
+- With Docker Compose, where the API has its own address, "Export audit",
+  the original resume and the interview kit opened an error, and sign-in
+  went through the "Which side of hiring are you on?" page every time.
+  They used the web server's address, and use the API's now. Resume upload
+  no longer needs `NEXT_PUBLIC_API_URL` when the API runs inside the web
+  app (#268).
 
 ### Security
 
