@@ -63,9 +63,10 @@ documented here. Format follows
   every member could read it through the API. Candidate-side checks are no
   longer saved on the server (#140).
 - Share, report and self-report links are looked up by a hash, like API
-  tokens, and a new link's token is never stored. The tokens of links made
-  earlier stay in their old column, which nothing reads, until the next
-  migration removes it (#260).
+  tokens, and their tokens are no longer stored. The upgrade removes the
+  stored tokens of older links; those links open as before until they
+  expire. **Version 1.5.3 cannot make or open links on an upgraded
+  database, so back it up first if you may want to go back** (#260, #271).
 - Rate limits hold across server instances. Each instance kept its own
   count, so the hosted app could allow several times the limit. Sign-in, the
   public tools and the public parser now count in the database, under a
