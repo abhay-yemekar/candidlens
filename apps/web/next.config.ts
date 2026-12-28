@@ -32,6 +32,17 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_EMAIL_ENABLED: emailEnabled(process.env) ? "true" : "false",
   },
+  // These pages open without an account, so their address is the key: never
+  // send it to another site, and keep the pages out of search results.
+  headers: async () => [
+    {
+      source: "/:page(share|report|portal)/:token",
+      headers: [
+        { key: "Referrer-Policy", value: "no-referrer" },
+        { key: "X-Robots-Tag", value: "noindex" },
+      ],
+    },
+  ],
 };
 
 export default nextConfig;
