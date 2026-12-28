@@ -12,19 +12,20 @@
  * link pattern): shown once, revocable, one-shot after submission.
  */
 
-import { randomBytes } from "node:crypto";
 import { buildInterviewKit, renderKitHtml } from "@candidlens/core";
 import { candidates, demographics, jobs, portalLinks, rubrics } from "@candidlens/db";
 import { appendAudit, appendAuditIn } from "@candidlens/orchestrator";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { ROLE_MIN, requireAuth } from "../auth.js";
 import { readJson } from "../http.js";
 import { labelFromFileKey } from "../labels.js";
+import { LINK_DAYS, linkClosed, mintLink } from "../link-tokens.js";
 import type { AppEnv } from "../types.js";
 import { loadOrgJob } from "./jobs.js";
 import { runDetail } from "./scoring.js";
+import { hashToken } from "./tokens.js";
 
 /** Serialized rubric payload → criteria array (same shape as scoring.ts). */
 function criteriaOf(payload: Record<string, unknown>) {
@@ -185,6 +186,7 @@ export function portalRoutes(): Hono<AppEnv> {
         id: portalLinks.id,
         candidateId: portalLinks.candidateId,
         submittedAt: portalLinks.submittedAt,
+        expiresAt: portalLinks.expiresAt,
         revokedAt: portalLinks.revokedAt,
         createdAt: portalLinks.createdAt,
       })
@@ -210,16 +212,23 @@ export function portalRoutes(): Hono<AppEnv> {
       .limit(1);
     if (!candidate) return c.json({ ok: false, error: "not_found" }, 404);
 
-    // Supersede any earlier active link for this candidate.
+    // Supersede any earlier active link for this candidate; an expired one
+    // stays expired.
     await db
       .update(portalLinks)
       .set({ revokedAt: new Date() })
-      .where(and(eq(portalLinks.candidateId, candidateId), isNull(portalLinks.revokedAt)));
+      .where(
+        and(
+          eq(portalLinks.candidateId, candidateId),
+          isNull(portalLinks.revokedAt),
+          gt(portalLinks.expiresAt, new Date()),
+        ),
+      );
 
-    const token = randomBytes(32).toString("base64url");
+    const { token, stored } = mintLink(LINK_DAYS.portal);
     const inserted = await db
       .insert(portalLinks)
-      .values({ candidateId, token, createdBy: auth.userId })
+      .values({ candidateId, ...stored, createdBy: auth.userId })
       .returning({ id: portalLinks.id, createdAt: portalLinks.createdAt });
     const link = inserted[0];
     if (!link) return c.json({ ok: false, error: "internal_error" }, 500);
@@ -228,10 +237,21 @@ export function portalRoutes(): Hono<AppEnv> {
       orgId: auth.orgId,
       actorId: auth.userId,
       action: "portal.created",
-      payload: { jobId: job.id, candidateId, linkId: link.id },
+      payload: {
+        jobId: job.id,
+        candidateId,
+        linkId: link.id,
+        expiresAt: stored.expiresAt.toISOString(),
+      },
     });
 
-    return c.json({ ok: true, link: { id: link.id, token, createdAt: link.createdAt } }, 201);
+    return c.json(
+      {
+        ok: true,
+        link: { id: link.id, token, createdAt: link.createdAt, expiresAt: stored.expiresAt },
+      },
+      201,
+    );
   });
 
   /** Revoke a portal link (job-scoped, like share links). */
@@ -278,10 +298,17 @@ export function publicPortalRoutes() {
   routes.get("/portal/:token", async (c) => {
     const db = c.get("db");
     const token = c.req.param("token") ?? "";
-    const [link] = await db.select().from(portalLinks).where(eq(portalLinks.token, token)).limit(1);
+    const [link] = await db
+      .select()
+      .from(portalLinks)
+      .where(eq(portalLinks.tokenHash, hashToken(token)))
+      .limit(1);
     if (!link) return c.json({ ok: false, error: "not_found" }, 404);
-    if (link.revokedAt) return c.json({ ok: false, error: "revoked" }, 410);
-    if (link.submittedAt) return c.json({ ok: false, error: "already_submitted" }, 409);
+    if (link.submittedAt && !link.revokedAt) {
+      return c.json({ ok: false, error: "already_submitted" }, 409);
+    }
+    const closed = linkClosed(link);
+    if (closed) return c.json({ ok: false, error: closed }, 410);
 
     const [candidate] = await db
       .select({ jobId: candidates.jobId })
@@ -311,10 +338,17 @@ export function publicPortalRoutes() {
   routes.post("/portal/:token", async (c) => {
     const db = c.get("db");
     const token = c.req.param("token") ?? "";
-    const [link] = await db.select().from(portalLinks).where(eq(portalLinks.token, token)).limit(1);
+    const [link] = await db
+      .select()
+      .from(portalLinks)
+      .where(eq(portalLinks.tokenHash, hashToken(token)))
+      .limit(1);
     if (!link) return c.json({ ok: false, error: "not_found" }, 404);
-    if (link.revokedAt) return c.json({ ok: false, error: "revoked" }, 410);
-    if (link.submittedAt) return c.json({ ok: false, error: "already_submitted" }, 409);
+    if (link.submittedAt && !link.revokedAt) {
+      return c.json({ ok: false, error: "already_submitted" }, 409);
+    }
+    const closed = linkClosed(link);
+    if (closed) return c.json({ ok: false, error: closed }, 410);
 
     const parsed = PortalSubmissionSchema.safeParse(await readJson(c).catch(() => null));
     if (!parsed.success) return c.json({ ok: false, error: "invalid_body" }, 400);

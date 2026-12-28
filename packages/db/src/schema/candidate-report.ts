@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { user } from "../../auth-schema.js";
 import { candidates } from "./candidates.js";
@@ -19,10 +20,14 @@ export const candidateReportLinks = pgTable(
     candidateId: uuid("candidate_id")
       .notNull()
       .references(() => candidates.id, { onDelete: "cascade" }),
-    /** Opaque bearer token (base64url) — the URL is /report/<token>. */
-    token: text("token").notNull(),
+    /** SHA-256 of the opaque bearer token — the URL is /report/<token>. */
+    tokenHash: text("token_hash").notNull(),
     /** Optional recruiter note shown to the candidate (≤500 chars). */
     message: text("message"),
+    /** When the link stops working by itself. */
+    expiresAt: timestamp("expires_at", { withTimezone: true })
+      .notNull()
+      .default(sql`now() + interval '90 days'`),
     /** Soft revoke — instant. */
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     /** better-auth user ids are TEXT — mirror audit_log.actor_id. */
@@ -32,7 +37,7 @@ export const candidateReportLinks = pgTable(
     readCount: integer("read_count").notNull().default(0),
   },
   (t) => [
-    uniqueIndex("candidate_report_links_token_idx").on(t.token),
+    uniqueIndex("candidate_report_links_token_hash_idx").on(t.tokenHash),
     index("candidate_report_links_candidate_idx").on(t.candidateId),
   ],
 );

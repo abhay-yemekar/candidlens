@@ -36,16 +36,17 @@ function fmtDate(iso: string | null): string {
 export default function PublicSharePage() {
   const params = useParams<{ token: string }>();
   const [report, setReport] = useState<PublicShareReport | null>(null);
-  const [status, setStatus] = useState<"loading" | "ok" | "not_found" | "revoked" | "no_report">(
-    "loading",
-  );
+  const [status, setStatus] = useState<
+    "loading" | "ok" | "not_found" | "revoked" | "expired" | "no_report"
+  >("loading");
 
   useEffect(() => {
     (async () => {
       try {
         const res = await fetchPublicReport(params.token);
         if (res.status === 410) {
-          setStatus("revoked");
+          const body = (await res.json().catch(() => ({}))) as { error?: string };
+          setStatus(body.error === "expired" ? "expired" : "revoked");
           return;
         }
         if (!res.ok) {
@@ -84,14 +85,16 @@ export default function PublicSharePage() {
         </p>
       )}
 
-      {status === "revoked" && (
+      {(status === "revoked" || status === "expired") && (
         <Card style={{ background: "var(--hl-card)", borderColor: "var(--hl-border)" }}>
           <CardContent className="flex flex-col gap-1 py-8 text-center">
             <p className="text-base font-medium text-[var(--hl-cream)]">
-              This link has been revoked
+              {status === "expired" ? "This link has expired" : "This link has been revoked"}
             </p>
             <p className="text-sm" style={{ color: "var(--color-fg-muted)" }}>
-              The organization that shared it turned the link off. Ask them for a new one.
+              {status === "expired"
+                ? "Shared reports are open for a limited time. Ask the organization that shared it for a new link."
+                : "The organization that shared it turned the link off. Ask them for a new one."}
             </p>
           </CardContent>
         </Card>

@@ -112,12 +112,12 @@ const ROUTES: Array<{ method: string; path: string; desc: string }> = [
   {
     method: "GET|POST",
     path: "/api/jobs/:id/share",
-    desc: "Public, read-only report links for a job",
+    desc: "Public, read-only report links for a job (7, 30 or 90 days)",
   },
   {
     method: "GET",
     path: "/api/jobs/:id/portal",
-    desc: "Candidate portal links (opt-in demographics self-report)",
+    desc: "Candidate portal links (opt-in demographics self-report; one use, 30 days)",
   },
   {
     method: "GET|POST",

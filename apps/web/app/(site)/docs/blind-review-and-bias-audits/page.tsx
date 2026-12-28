@@ -78,8 +78,8 @@ export default function BlindReviewPage() {
         </li>
         <li>
           Candidates <strong>self-report</strong>, entirely opt-in. A recruiter sends a private link
-          from the candidate&apos;s page. It needs no account, works once and asks about gender and
-          race/ethnicity; every question can be skipped.
+          from the candidate&apos;s page. It needs no account, works once within 30 days and asks
+          about gender and race/ethnicity; every question can be skipped.
         </li>
         <li>
           Any member of the organization can also record a report for a candidate through the API,

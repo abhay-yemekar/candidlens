@@ -3,7 +3,7 @@
  * Source of truth: drizzle/meta/_journal.json
  * Regenerate with: pnpm --filter @candidlens/db gen:migrations
  *
- * Snapshot of the migration journal at 2026-10-15T03:45:30.413Z
+ * Snapshot of the migration journal at 2026-12-28T04:15:35.987Z
  */
 export interface MigrationSnapshotEntry {
   tag: string;
@@ -67,5 +67,9 @@ export const MIGRATION_SNAPSHOT: readonly MigrationSnapshotEntry[] = [
   {
     tag: "0013_doctor_reports",
     when: 1791715200000,
+  },
+  {
+    tag: "0014_link_expiry",
+    when: 1798430400000,
   },
 ];

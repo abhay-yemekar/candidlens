@@ -11,12 +11,22 @@ documented here. Format follows
 
 - The candidate home has a card for the Resume Doctor. In the app, only
   the header's "Doctor" link led there, and phones don't show it (#140).
+- Links that open without an account now expire. A recruiter picks 7, 30
+  or 90 days for a shared report (30 unless changed) and for a candidate's
+  report (90 unless changed); a self-report form is open for 30 days. The
+  screens show the date, and an expired link says so instead of "revoked".
+  **Links made before this version count from the day they were made, so
+  older ones close when you upgrade: make a new link for anyone who still
+  needs one** (#260).
 - The Resume Doctor shows candidates their progress: the scores of their
   last 20 checks, with the change since the first. The history stays in
   the browser, holds nothing from the resume, and can be cleared (#140).
 
 ### Fixed
 
+- With Docker Compose, where the API has its own address, share, report and
+  self-report links did not open: those pages asked the web server for the
+  data. They ask the API now (#260).
 - Each card on the candidate home took two Tab presses, because its link
   wrapped a button. It is one link now.
 - The provider an owner picks in Settings now takes effect. It was saved
@@ -43,6 +53,10 @@ documented here. Format follows
   even on the candidate side, where people check their own resume, and
   every member could read it through the API. Candidate-side checks are no
   longer saved on the server (#140).
+- Share, report and self-report links are looked up by a hash, like API
+  tokens, and a new link's token is never stored. The tokens of links made
+  earlier stay in their old column, which nothing reads, until the next
+  migration removes it (#260).
 
 ## [1.5.3] — 2026-12-22
 

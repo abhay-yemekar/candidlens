@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL } from "./env";
+import type { LinkDays } from "./links";
 
 export interface ApiError {
   ok: false;
@@ -264,9 +265,18 @@ export const listCandidates = (
 
 // ---------- candidate report (v1.1 — candidate-side transparency) ----------
 
+/** A link just made: the only time its token is readable. */
+export interface NewLink {
+  id: string;
+  token: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
 export interface CandidateReportLinkRow {
   id: string;
   message: string | null;
+  expiresAt: string;
   revokedAt: string | null;
   createdAt: string;
   readCount: number;
@@ -285,18 +295,15 @@ export const listReportLinks = (
 export const createReportLink = (
   jobId: string,
   candidateId: string,
-  body: { message?: string | undefined } = {},
+  body: { message?: string | undefined; expiresInDays?: LinkDays } = {},
   init?: RequestInit & { serverCookie?: string | null },
 ) =>
-  apiFetch<{ ok: true; link: { id: string; token: string; createdAt: string } }>(
-    `/api/jobs/${jobId}/candidates/${candidateId}/report`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      ...init,
-    },
-  );
+  apiFetch<{ ok: true; link: NewLink }>(`/api/jobs/${jobId}/candidates/${candidateId}/report`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    ...init,
+  });
 
 export const revokeReportLink = (
   jobId: string,
@@ -626,6 +633,7 @@ export const deleteDoctorReport = (
 export interface ShareLinkRow {
   id: string;
   title: string | null;
+  expiresAt: string;
   revokedAt: string | null;
   createdAt: string;
   readCount: number;
@@ -638,18 +646,15 @@ export const listShareLinks = (
 
 export const createShareLink = (
   jobId: string,
-  body: { title?: string },
+  body: { title?: string; expiresInDays?: LinkDays },
   init?: RequestInit & { serverCookie?: string | null },
 ) =>
-  apiFetch<{ ok: true; link: { id: string; token: string; createdAt: string } }>(
-    `/api/jobs/${jobId}/share`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      ...init,
-    },
-  );
+  apiFetch<{ ok: true; link: NewLink }>(`/api/jobs/${jobId}/share`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    ...init,
+  });
 
 export const revokeShareLink = (
   jobId: string,
@@ -676,7 +681,7 @@ export interface PublicShareReport {
 }
 
 export const fetchPublicReport = (token: string) =>
-  fetch(`/api/share/${token}`, { headers: { accept: "application/json" } });
+  fetch(`${API_URL}/api/share/${token}`, { headers: { accept: "application/json" } });
 
 /* ---------- Wave 4: interview kits + candidate portal ---------- */
 
@@ -688,6 +693,7 @@ export interface PortalLinkRow {
   id: string;
   candidateId: string;
   submittedAt: string | null;
+  expiresAt: string;
   revokedAt: string | null;
   createdAt: string;
 }
@@ -697,10 +703,10 @@ export const createPortalLink = (
   candidateId: string,
   init?: RequestInit & { serverCookie?: string | null },
 ) =>
-  apiFetch<{ ok: true; link: { id: string; token: string; createdAt: string } }>(
-    `/api/jobs/${jobId}/portal/${candidateId}`,
-    { method: "POST", ...init },
-  );
+  apiFetch<{ ok: true; link: NewLink }>(`/api/jobs/${jobId}/portal/${candidateId}`, {
+    method: "POST",
+    ...init,
+  });
 
 export const revokePortalLink = (
   jobId: string,

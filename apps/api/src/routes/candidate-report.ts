@@ -5,8 +5,8 @@
  * account) and sees their own outcome: per-criterion scores with the exact
  * evidence quotes, the anchored scale, and an overall band — never other
  * candidates, contact info, files, or demographics. The token is the only
- * credential: shown once, revocable instantly, read-counted, and every
- * lifecycle step is hash-chain audited.
+ * credential: shown once, stored hashed, revocable instantly, read-counted.
+ * The link expires, and every lifecycle step is hash-chain audited.
  *
  * The report is a *projection*: it reuses the run read-model but keeps only
  * what is safe and useful for the candidate — no resume text, no file, no
@@ -14,7 +14,6 @@
  * beyond the job title.
  */
 
-import { randomBytes } from "node:crypto";
 import type { Criterion } from "@candidlens/core";
 import { skillGraph, skillsInText } from "@candidlens/core";
 import {
@@ -27,17 +26,20 @@ import {
   scoringRuns,
 } from "@candidlens/db";
 import { appendAudit } from "@candidlens/orchestrator";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { ROLE_MIN, requireAuth } from "../auth.js";
 import { readJson } from "../http.js";
+import { LINK_DAYS, LinkDaysSchema, linkClosed, mintLink } from "../link-tokens.js";
 import type { AppEnv } from "../types.js";
 import { loadOrgJob } from "./jobs.js";
+import { hashToken } from "./tokens.js";
 
 const CreateReportSchema = z.object({
   /** Optional recruiter note to the candidate (shown on the report). */
   message: z.string().trim().max(500).optional(),
+  expiresInDays: LinkDaysSchema.default(LINK_DAYS.report),
 });
 
 /** Rubric payload shape (criteria with anchored scales). */
@@ -133,6 +135,7 @@ export function candidateReportRoutes() {
       .select({
         id: candidateReportLinks.id,
         message: candidateReportLinks.message,
+        expiresAt: candidateReportLinks.expiresAt,
         revokedAt: candidateReportLinks.revokedAt,
         createdAt: candidateReportLinks.createdAt,
         readCount: candidateReportLinks.readCount,
@@ -176,7 +179,8 @@ export function candidateReportRoutes() {
     const parsed = CreateReportSchema.safeParse(await readJson(c).catch(() => ({})));
     if (!parsed.success) return c.json({ ok: false, error: "invalid_body" }, 400);
 
-    // Supersede earlier active links — one live link per candidate.
+    // Supersede earlier active links — one live link per candidate. An
+    // expired one keeps saying "expired", which is what happened to it.
     await db
       .update(candidateReportLinks)
       .set({ revokedAt: new Date() })
@@ -184,15 +188,16 @@ export function candidateReportRoutes() {
         and(
           eq(candidateReportLinks.candidateId, candidate.id),
           isNull(candidateReportLinks.revokedAt),
+          gt(candidateReportLinks.expiresAt, new Date()),
         ),
       );
 
-    const token = randomBytes(32).toString("base64url");
+    const { token, stored } = mintLink(parsed.data.expiresInDays);
     const inserted = await db
       .insert(candidateReportLinks)
       .values({
         candidateId: candidate.id,
-        token,
+        ...stored,
         message: parsed.data.message ?? null,
         createdBy: auth.userId,
       })
@@ -204,10 +209,21 @@ export function candidateReportRoutes() {
       orgId: auth.orgId,
       actorId: auth.userId,
       action: "candidate_report.created",
-      payload: { jobId: job.id, candidateId: candidate.id, linkId: link.id },
+      payload: {
+        jobId: job.id,
+        candidateId: candidate.id,
+        linkId: link.id,
+        expiresAt: stored.expiresAt.toISOString(),
+      },
     });
 
-    return c.json({ ok: true, link: { id: link.id, token, createdAt: link.createdAt } }, 201);
+    return c.json(
+      {
+        ok: true,
+        link: { id: link.id, token, createdAt: link.createdAt, expiresAt: stored.expiresAt },
+      },
+      201,
+    );
   });
 
   /** Revoke a report link (org-scoped via the job's candidates). */
@@ -259,10 +275,11 @@ export function publicCandidateReportRoutes() {
     const [link] = await db
       .select()
       .from(candidateReportLinks)
-      .where(eq(candidateReportLinks.token, token))
+      .where(eq(candidateReportLinks.tokenHash, hashToken(token)))
       .limit(1);
     if (!link) return c.json({ ok: false, error: "not_found" }, 404);
-    if (link.revokedAt) return c.json({ ok: false, error: "revoked" }, 410);
+    const closed = linkClosed(link);
+    if (closed) return c.json({ ok: false, error: closed }, 410);
 
     const [candidate] = await db
       .select({ id: candidates.id, jobId: candidates.jobId, parsed: candidates.parsed })
