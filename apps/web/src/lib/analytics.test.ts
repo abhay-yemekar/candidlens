@@ -25,6 +25,30 @@ describe("initPostHog", () => {
     );
   });
 
+  it("never sends the address of a link that opens without an account", async () => {
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
+    const { initPostHog } = await import("./analytics");
+    initPostHog();
+    const options = init.mock.calls[0]?.[1];
+    const token = "Zk3vQ9sLx0aTn7bWc2dEf5gHj8kMp4rS6tUv1wXy_-A";
+    const sent = options.before_send({
+      uuid: "1",
+      event: "$pageview",
+      properties: {
+        $current_url: `https://candidlens.test/portal/${token}`,
+        $pathname: `/portal/${token}`,
+      },
+      $set_once: { $initial_current_url: `https://candidlens.test/share/${token}?from=mail` },
+    });
+    expect(JSON.stringify(sent)).not.toContain(token);
+    expect(sent.properties.$pathname).toBe("/portal/[link]");
+    expect(sent.$set_once.$initial_current_url).toBe(
+      "https://candidlens.test/share/[link]?from=mail",
+    );
+    // The flags request does not pass through before_send.
+    expect(options.advanced_disable_flags).toBe(true);
+  });
+
   it("does nothing without a key", async () => {
     vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "");
     const { initPostHog } = await import("./analytics");
