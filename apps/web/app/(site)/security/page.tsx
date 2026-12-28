@@ -45,8 +45,9 @@ export default function SecurityPage() {
           disables the provider rather than degrading.
         </li>
         <li>
-          <strong>Demo endpoint:</strong> the public no-signup scorer is rate-limited per IP and
-          globally, and caches results. It exposes only synthetic data.
+          <strong>Rate limits:</strong> sign-in and the public tools are limited per visitor, and
+          each public tool in total, counted across server instances. The demo scorer exposes only
+          synthetic data.
         </li>
         <li>
           <strong>Integrity:</strong> the audit log is append-only and hash-chained — tampering is

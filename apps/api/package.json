@@ -8,6 +8,10 @@
     "./embed": {
       "types": "./src/vercel.ts",
       "default": "../web/.hirelens-api/server.mjs"
+    },
+    "./public-limits": {
+      "types": "./src/public-limits.ts",
+      "default": "../web/.hirelens-api/public-limits.mjs"
     }
   },
   "scripts": {

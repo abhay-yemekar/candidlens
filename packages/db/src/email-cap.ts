@@ -1,7 +1,6 @@
 /**
  * Caps on outgoing sign-in email, counted in Better Auth's verification
- * table so they hold across server instances (Better Auth's own rate limit
- * is per visitor and kept in each instance's memory):
+ * table, next to Better Auth's own rate limit, which is per visitor:
  *
  * - per address and kind per hour, so nobody can flood one inbox;
  * - per kind per day, so a script signing up made-up addresses can't use

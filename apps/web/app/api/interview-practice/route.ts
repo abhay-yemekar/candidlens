@@ -13,6 +13,7 @@
  * clearly labeled, never passed off as AI judgment.
  */
 
+import { limitPublicRun } from "@candidlens/api/public-limits";
 import {
   type ProviderConfig,
   readSetting,
@@ -25,32 +26,8 @@ import { type NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const RUNS_PER_IP_PER_HOUR = 15;
 const MAX_JD_CHARS = 15_000;
 const MAX_ANSWER_CHARS = 6_000;
-
-interface Bucket {
-  count: number;
-  resetAt: number;
-}
-const ipBuckets = new Map<string, Bucket>();
-
-function bucketFor(key: string, limit: number): { allowed: boolean; resetAt: number } {
-  const now = Date.now();
-  const bucket = ipBuckets.get(key);
-  if (!bucket || bucket.resetAt <= now) {
-    ipBuckets.set(key, { count: 1, resetAt: now + 3_600_000 });
-    return { allowed: true, resetAt: now + 3_600_000 };
-  }
-  if (bucket.count >= limit) return { allowed: false, resetAt: bucket.resetAt };
-  bucket.count += 1;
-  return { allowed: true, resetAt: bucket.resetAt };
-}
-
-function clientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  return forwarded ? (forwarded.split(",")[0] ?? "unknown").trim() : "unknown";
-}
 
 function readLlmConfig(): ProviderConfig | null {
   const provider = readSetting("LLM_PROVIDER")?.trim();
@@ -163,17 +140,17 @@ function parseQuestions(text: string): Array<{ question: string; hint: string }>
 }
 
 export async function POST(req: NextRequest) {
-  const limit = bucketFor(`iv:${clientIp(req)}`, RUNS_PER_IP_PER_HOUR);
-  if (!limit.allowed) {
+  const limited = await limitPublicRun("interview-practice", req);
+  if (limited) {
     return NextResponse.json(
       {
         ok: false,
-        error: "That's more practice runs than we allow per hour — please come back a bit later.",
+        error:
+          limited.by === "everyone"
+            ? "Interview practice is busy right now — try again in about an hour."
+            : "That's more practice runs than we allow per hour — please come back a bit later.",
       },
-      {
-        status: 429,
-        headers: { "retry-after": String(Math.ceil((limit.resetAt - Date.now()) / 1000)) },
-      },
+      { status: 429, headers: { "retry-after": String(limited.retryAfter) } },
     );
   }
 

@@ -15,6 +15,7 @@ import {
   RESET_LINK_HOURS,
   sendMail,
 } from "./src/mail.js";
+import { createRateLimiter, privateRateKey } from "./src/rate-limit.js";
 
 const pool = new Pool({
   connectionString:
@@ -24,6 +25,7 @@ const pool = new Pool({
 const db = drizzle(pool);
 
 const claimEmail = createEmailCap(db);
+const countRequest = createRateLimiter(db);
 
 // HireLens access statements — shared by every role definition below.
 const ac = createAccessControl({
@@ -42,6 +44,22 @@ export const auth = betterAuth({
     provider: "pg",
     schema: authSchema,
   }),
+  // Better Auth's own limits (3 sign-ins in 10 seconds, for one), counted in
+  // the database: in memory, each server instance would allow that many.
+  rateLimit: {
+    customStorage: {
+      consume: async (key, rule) => {
+        const { allowed, retryAfter } = await countRequest(
+          `auth:${privateRateKey(key)}`,
+          rule.max,
+          rule.window * 1000,
+        );
+        return { allowed, retryAfter: allowed ? null : retryAfter };
+      },
+    },
+    // Every page asks for the session, and there is nothing to guess there.
+    customRules: { "/get-session": false },
+  },
   emailAndPassword: {
     enabled: true,
     // Better Auth swallows and logs errors from this callback, so a failed

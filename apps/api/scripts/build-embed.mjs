@@ -1,5 +1,6 @@
 /**
- * Bundle the CandidLens API into a single ESM file that the Next.js app
+ * Bundle the CandidLens API into one ESM file (and the public pages' rate
+ * limits into a second, small one) that the Next.js app
  * imports from the catch-all Route Handler (apps/web/app/api/[[...route]]).
  *
  * Why a bundle: the workspace packages are TS-first with NodeNext
@@ -27,8 +28,13 @@ const outDir = path.resolve(root, "../../web/.hirelens-api");
 await mkdir(outDir, { recursive: true });
 
 await build({
-  entryPoints: [path.resolve(root, "../src/vercel.ts")],
-  outfile: path.join(outDir, "server.mjs"),
+  entryPoints: {
+    server: path.resolve(root, "../src/vercel.ts"),
+    // The public pages' rate limits, without the rest of the API.
+    "public-limits": path.resolve(root, "../src/public-limits.ts"),
+  },
+  outdir: outDir,
+  outExtension: { ".js": ".mjs" },
   bundle: true,
   format: "esm",
   platform: "node",
@@ -72,4 +78,4 @@ await writeFile(
   "utf8",
 );
 
-console.log("API embed bundle written to apps/web/.hirelens-api/server.mjs");
+console.log("API embed bundles written to apps/web/.hirelens-api");

@@ -57,6 +57,11 @@ export default function PrivacyPage() {
           An append-only, hash-chained audit log of every scoring run, override, and decision.
         </li>
         <li>
+          Request counts for rate limits, cleared once their window (an hour at most) has ended.
+          Visitors to sign-in and the free tools are counted under a keyed hash of their IP address;
+          the address itself is not stored.
+        </li>
+        <li>
           <strong>Demographic self-reports are opt-in, per candidate, per dimension</strong>, stored
           in an isolated table that is never joined into scoring queries. Candidates may decline;
           non-reporting is bucketed as &ldquo;undisclosed&rdquo; in audits — because not knowing who

@@ -3,17 +3,18 @@
  *
  * A public endpoint where a job seeker pastes their resume (or uploads
  * PDF/DOCX/TXT) plus a job description and gets an instant, evidence-linked
- * score from the SAME engine the recruiters use. Nothing is persisted:
- * the text lives in the request, the score in the response — no account,
- * no database row, no email captured. The privacy story is the feature:
- * "your resume never leaves this request".
+ * score from the SAME engine the recruiters use. Nothing they send is
+ * persisted: the text lives in the request, the score in the response — no
+ * account, no email captured; the database only counts the request. The
+ * privacy story is the feature: "your resume never leaves this request".
  *
- * Rate limits mirror the demo endpoint (in-memory per IP, 10/hour/IP,
- * 120/hour globally) so a public LLM-backed endpoint can't be abused.
+ * Rate limits (PUBLIC_LIMITS in apps/api/src/public-limits.ts) hold across
+ * server instances, so a public LLM-backed endpoint can't be abused.
  * The rubric is derived from the pasted JD by the LLM when available
  * (single call), falling back to a generic criteria set otherwise.
  */
 
+import { limitPublicRun } from "@candidlens/api/public-limits";
 import type { Criterion, Rubric } from "@candidlens/core";
 import {
   ExtractionError,
@@ -35,35 +36,8 @@ import { type NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const RUNS_PER_IP_PER_HOUR = 10;
-const RUNS_GLOBAL_PER_HOUR = 120;
 const MAX_TEXT_CHARS = 60_000;
 const MAX_JD_CHARS = 20_000;
-
-interface Bucket {
-  count: number;
-  resetAt: number;
-}
-const ipBuckets = new Map<string, Bucket>();
-let globalCount = 0;
-let globalResetAt = Date.now() + 3_600_000;
-
-function bucketFor(key: string, limit: number): { allowed: boolean; resetAt: number } {
-  const now = Date.now();
-  const bucket = ipBuckets.get(key);
-  if (!bucket || bucket.resetAt <= now) {
-    ipBuckets.set(key, { count: 1, resetAt: now + 3_600_000 });
-    return { allowed: true, resetAt: now + 3_600_000 };
-  }
-  if (bucket.count >= limit) return { allowed: false, resetAt: bucket.resetAt };
-  bucket.count += 1;
-  return { allowed: true, resetAt: bucket.resetAt };
-}
-
-function clientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  return forwarded ? (forwarded.split(",")[0] ?? "unknown").trim() : "unknown";
-}
 
 interface WeakCriterion {
   title: string;
@@ -224,31 +198,16 @@ async function deriveCriteria(
 }
 
 export async function POST(req: NextRequest) {
-  const now = Date.now();
-  if (globalResetAt <= now) {
-    globalCount = 0;
-    globalResetAt = now + 3_600_000;
-  }
-  globalCount += 1;
-  if (globalCount > RUNS_GLOBAL_PER_HOUR) {
-    return NextResponse.json(
-      { error: "The free checker is busy right now — try again in about an hour." },
-      { status: 429 },
-    );
-  }
-
-  const ip = clientIp(req);
-  const bucket = bucketFor(ip, RUNS_PER_IP_PER_HOUR);
-  if (!bucket.allowed) {
+  const limited = await limitPublicRun("self-check", req);
+  if (limited) {
     return NextResponse.json(
       {
         error:
-          "You've used all 10 free checks for this hour. Self-hosted CandidLens has no limits.",
+          limited.by === "everyone"
+            ? "The free checker is busy right now — try again in about an hour."
+            : "You've used all 10 free checks for this hour. Self-hosted CandidLens has no limits.",
       },
-      {
-        status: 429,
-        headers: { "retry-after": String(Math.ceil((bucket.resetAt - Date.now()) / 1000)) },
-      },
+      { status: 429, headers: { "retry-after": String(limited.retryAfter) } },
     );
   }
 
