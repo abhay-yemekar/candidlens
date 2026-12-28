@@ -4,16 +4,18 @@ import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } fro
 import { useCallback, useEffect, useState } from "react";
 import { NoticeBanner } from "@/components/notice-banner";
 import { createPortalLink, revokePortalLink } from "@/lib/api";
+import { linkDate } from "@/lib/links";
 
 /**
  * Candidate portal (Wave 4): generates a one-shot, token-gated link the
  * candidate can open (no account) to submit an opt-in demographics
- * self-report. The token is shown exactly once — the DB is the only place
- * it lives afterwards — mirroring the share-link UX.
+ * self-report. The token is shown exactly once (only its hash is kept),
+ * mirroring the share-link UX.
  */
 export function PortalPanel({ jobId, candidateId }: { jobId: string; candidateId: string }) {
   const [token, setToken] = useState<string | null>(null);
   const [linkId, setLinkId] = useState<string | null>(null);
+  const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -28,6 +30,7 @@ export function PortalPanel({ jobId, candidateId }: { jobId: string; candidateId
       const res = await createPortalLink(jobId, candidateId);
       setToken(res.link.token);
       setLinkId(res.link.id);
+      setExpiresAt(res.link.expiresAt);
     } catch (err) {
       setError(err);
     } finally {
@@ -105,7 +108,8 @@ export function PortalPanel({ jobId, candidateId }: { jobId: string; candidateId
               </Button>
             </div>
             <p className="text-xs" style={{ color: "var(--color-fg-muted)" }}>
-              The link expires after the candidate submits or you revoke it.
+              It closes when the candidate submits or you revoke it
+              {expiresAt ? `, and at the latest on ${linkDate(expiresAt)}` : ""}.
             </p>
           </div>
         ) : (

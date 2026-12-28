@@ -4,9 +4,13 @@ import { Button, Card, CardContent, CardHeader, CardTitle } from "@candidlens/ui
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { API_URL } from "@/lib/env";
 
 /** What a failed submission means for the candidate, by HTTP status (0 = no response). */
-function submitErrorMessage(status: number): string {
+function submitErrorMessage(status: number, code?: string): string {
+  if (code === "expired") {
+    return "This link expired before you sent the form, so your answers were not saved. Ask your recruiter for a new link if you want to answer.";
+  }
   switch (status) {
     case 409:
       return "This link was already used, so these answers were not saved. If that wasn’t you, ask your recruiter for a new link.";
@@ -32,7 +36,9 @@ export default function PortalPage() {
   const params = useParams<{ token: string }>();
   const token = params.token;
 
-  const [state, setState] = useState<"loading" | "ready" | "submitted" | "gone">("loading");
+  const [state, setState] = useState<"loading" | "ready" | "submitted" | "expired" | "gone">(
+    "loading",
+  );
   const [jobTitle, setJobTitle] = useState("");
   const [gender, setGender] = useState("");
   const [ethnicity, setEthnicity] = useState("");
@@ -43,7 +49,7 @@ export default function PortalPage() {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch(`/api/portal/${token}`);
+        const res = await fetch(`${API_URL}/api/portal/${token}`);
         if (cancelled) return;
         if (res.status === 200) {
           const body = (await res.json()) as { invitation: { jobTitle: string } };
@@ -52,7 +58,8 @@ export default function PortalPage() {
         } else if (res.status === 409) {
           setState("submitted");
         } else {
-          setState("gone");
+          const { error: code } = (await res.json().catch(() => ({}))) as { error?: string };
+          if (!cancelled) setState(code === "expired" ? "expired" : "gone");
         }
       } catch {
         if (!cancelled) setState("gone");
@@ -72,7 +79,7 @@ export default function PortalPage() {
     if (gender) answers.push({ dimension: "gender", value: gender });
     if (ethnicity) answers.push({ dimension: "race_ethnicity", value: ethnicity });
     try {
-      const res = await fetch(`/api/portal/${token}`, {
+      const res = await fetch(`${API_URL}/api/portal/${token}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ answers }),
@@ -81,7 +88,8 @@ export default function PortalPage() {
         setState("submitted");
         return;
       }
-      setError(submitErrorMessage(res.status));
+      const { error: code } = (await res.json().catch(() => ({}))) as { error?: string };
+      setError(submitErrorMessage(res.status, code));
     } catch {
       setError(submitErrorMessage(0));
     } finally {
@@ -99,7 +107,7 @@ export default function PortalPage() {
     );
   }
 
-  if (state === "gone") {
+  if (state === "gone" || state === "expired") {
     return (
       <main className="flex min-h-screen items-center justify-center p-6">
         <Card
@@ -107,12 +115,15 @@ export default function PortalPage() {
           style={{ background: "var(--hl-card)", borderColor: "var(--hl-border)" }}
         >
           <CardHeader>
-            <CardTitle style={{ color: "var(--hl-cream)" }}>Link no longer active</CardTitle>
+            <CardTitle style={{ color: "var(--hl-cream)" }}>
+              {state === "expired" ? "This link has expired" : "Link no longer active"}
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-sm" style={{ color: "var(--color-fg-muted)" }}>
-              This link was revoked or never existed. If you expected a demographics form, ask your
-              recruiter to send a fresh link.
+              {state === "expired"
+                ? "The form was open for a limited time. If you still want to answer, ask your recruiter for a new link."
+                : "This link was revoked or never existed. If you expected a demographics form, ask your recruiter to send a fresh link."}
             </p>
           </CardContent>
         </Card>

@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { LogoMark } from "@/components/brand";
 import { NoticeBanner } from "@/components/notice-banner";
+import { API_URL } from "@/lib/env";
 
 /**
  * Public candidate report (v1.1) — the candidate-side surface.
@@ -63,22 +64,23 @@ export default function CandidateReportPage() {
   const params = useParams<{ token: string }>();
   const token = params.token;
   const [report, setReport] = useState<ReportPayload | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "revoked" | "missing" | "error">(
-    "loading",
-  );
+  const [state, setState] = useState<
+    "loading" | "ready" | "revoked" | "expired" | "missing" | "error"
+  >("loading");
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/report/${token}`);
+        const res = await fetch(`${API_URL}/api/report/${token}`);
         if (cancelled) return;
         if (res.status === 404) {
           setState("missing");
           return;
         }
         if (res.status === 410) {
-          setState("revoked");
+          const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+          if (!cancelled) setState(error === "expired" ? "expired" : "revoked");
           return;
         }
         if (!res.ok) {
@@ -130,6 +132,20 @@ export default function CandidateReportPage() {
             <CardContent>
               <p className="text-sm" style={{ color: "var(--hl-mist)" }}>
                 This link doesn't exist. Check the URL — or ask the hiring team to resend it.
+              </p>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {state === "expired" ? (
+          <Card style={{ background: "var(--hl-card)", borderColor: "var(--hl-border)" }}>
+            <CardHeader>
+              <CardTitle style={{ color: "var(--hl-cream)" }}>This link has expired</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm" style={{ color: "var(--hl-mist)" }}>
+                Report links stop working after a set time to protect your information. Ask the
+                hiring team for a new link if you still need your report.
               </p>
             </CardContent>
           </Card>

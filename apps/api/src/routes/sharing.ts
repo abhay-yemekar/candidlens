@@ -2,7 +2,8 @@
  * Wave 3 — Team & Sharing.
  *
  * Share links: a public, read-only scored report behind an opaque token.
- * The token is the only credential; revocation is instant; the report
+ * The token is the only credential, stored hashed; the link expires, and
+ * revocation is instant; the report
  * exposes scores/rationales/evidence excerpts but never contact info,
  * demographics, or resume files.
  *
@@ -11,7 +12,6 @@
  * the chain outside the product.
  */
 
-import { randomBytes } from "node:crypto";
 import { hashLink } from "@candidlens/core";
 import { auditLog, jobs, scoringRuns, shareLinks } from "@candidlens/db";
 import { appendAudit } from "@candidlens/orchestrator";
@@ -20,12 +20,15 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { ROLE_MIN, requireAuth } from "../auth.js";
 import { readJson } from "../http.js";
+import { LINK_DAYS, LinkDaysSchema, linkClosed, mintLink } from "../link-tokens.js";
 import type { AppEnv } from "../types.js";
 import { loadOrgJob } from "./jobs.js";
 import { runDetail } from "./scoring.js";
+import { hashToken } from "./tokens.js";
 
 const CreateShareSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
+  expiresInDays: LinkDaysSchema.default(LINK_DAYS.share),
 });
 
 /** csv field escape: quotes double, whole field wrapped when needed, and
@@ -53,6 +56,7 @@ export function sharingRoutes() {
       .select({
         id: shareLinks.id,
         title: shareLinks.title,
+        expiresAt: shareLinks.expiresAt,
         revokedAt: shareLinks.revokedAt,
         createdAt: shareLinks.createdAt,
         readCount: shareLinks.readCount,
@@ -64,8 +68,8 @@ export function sharingRoutes() {
     return c.json({ ok: true, links });
   });
 
-  /** Create a share link (recruiter+). Returns the token once — the DB is
-   * the only place it lives afterwards. */
+  /** Create a share link (recruiter+). Returns the token once — only its
+   * hash is kept. */
   routes.post("/share", requireAuth(ROLE_MIN.edit), async (c) => {
     const db = c.get("db");
     const auth = c.get("auth");
@@ -75,12 +79,12 @@ export function sharingRoutes() {
     const parsed = CreateShareSchema.safeParse(await readJson(c).catch(() => ({})));
     if (!parsed.success) return c.json({ ok: false, error: "invalid_body" }, 400);
 
-    const token = randomBytes(32).toString("base64url");
+    const { token, stored } = mintLink(parsed.data.expiresInDays);
     const inserted = await db
       .insert(shareLinks)
       .values({
         jobId: job.id,
-        token,
+        ...stored,
         title: parsed.data.title ?? null,
         createdBy: auth.userId,
       })
@@ -92,10 +96,16 @@ export function sharingRoutes() {
       orgId: auth.orgId,
       actorId: auth.userId,
       action: "share.created",
-      payload: { jobId: job.id, linkId: link.id },
+      payload: { jobId: job.id, linkId: link.id, expiresAt: stored.expiresAt.toISOString() },
     });
 
-    return c.json({ ok: true, link: { id: link.id, token, createdAt: link.createdAt } }, 201);
+    return c.json(
+      {
+        ok: true,
+        link: { id: link.id, token, createdAt: link.createdAt, expiresAt: stored.expiresAt },
+      },
+      201,
+    );
   });
 
   /** Revoke a share link — takes effect on the next request. */
@@ -135,11 +145,14 @@ export function publicShareRoutes() {
     const db = c.get("db");
     const token = c.req.param("token") ?? "";
 
-    const [link] = await db.select().from(shareLinks).where(eq(shareLinks.token, token)).limit(1);
+    const [link] = await db
+      .select()
+      .from(shareLinks)
+      .where(eq(shareLinks.tokenHash, hashToken(token)))
+      .limit(1);
     if (!link) return c.json({ ok: false, error: "not_found" }, 404);
-    if (link.revokedAt) {
-      return c.json({ ok: false, error: "revoked" }, 410);
-    }
+    const closed = linkClosed(link);
+    if (closed) return c.json({ ok: false, error: closed }, 410);
 
     // The snapshot: the latest completed run, rendered through the same
     // read-model the owners see — but only the shareable projection of it

@@ -2,32 +2,29 @@
 
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@candidlens/ui";
 import { useCallback, useEffect, useState } from "react";
+import { LinkLifetime } from "@/components/link-lifetime";
 import { NoticeBanner } from "@/components/notice-banner";
-import { createReportLink, listReportLinks, revokeReportLink } from "@/lib/api";
-
-/** "2026-09-21T…" → "21 Sept" */
-function shortDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  } catch {
-    return iso.slice(0, 10);
-  }
-}
+import {
+  type CandidateReportLinkRow,
+  createReportLink,
+  listReportLinks,
+  revokeReportLink,
+} from "@/lib/api";
+import { type LinkDays, linkDate, linkState } from "@/lib/links";
 
 /**
  * Candidate report (v1.1) — recruiter side.
  *
  * Generates the per-candidate link the candidate opens (no account) to see
  * their own scores, the quoted evidence behind them, and the anchored scale.
- * Token shown exactly once; instant revoke; read counts visible. Every step
+ * Token shown exactly once; the link expires; instant revoke; read counts visible. Every step
  * is hash-chain audited server-side.
  */
 export function ReportPanel({ jobId, candidateId }: { jobId: string; candidateId: string }) {
   const [token, setToken] = useState<string | null>(null);
   const [message, setMessage] = useState("");
-  const [links, setLinks] = useState<
-    Array<{ id: string; revokedAt: string | null; readCount: number; createdAt: string }>
-  >([]);
+  const [days, setDays] = useState<LinkDays>(90);
+  const [links, setLinks] = useState<CandidateReportLinkRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -65,6 +62,7 @@ export function ReportPanel({ jobId, candidateId }: { jobId: string; candidateId
     try {
       const res = await createReportLink(jobId, candidateId, {
         message: message.trim() || undefined,
+        expiresInDays: days,
       });
       setToken(res.link.token);
       setMessage("");
@@ -101,7 +99,11 @@ export function ReportPanel({ jobId, candidateId }: { jobId: string; candidateId
     }
   }
 
-  const active = links.find((l) => l.revokedAt === null);
+  const active = links.find((l) => linkState(l) === "active");
+  // Newest first. An expired one is worth showing: the candidate may have
+  // just reported that it no longer opens.
+  const expired = !active && links[0] && linkState(links[0]) === "expired" ? links[0] : undefined;
+  const earlier = links.filter((l) => l !== active && l !== expired).length;
 
   return (
     <Card style={{ background: "var(--hl-card)", borderColor: "var(--hl-border)" }}>
@@ -112,7 +114,8 @@ export function ReportPanel({ jobId, candidateId }: { jobId: string; candidateId
         <CardDescription className="text-xs leading-5" style={{ color: "var(--color-fg-muted)" }}>
           Generate a private link this candidate can open — no account — showing their own scores,
           the quoted evidence behind them, and the anchored scale. They never see other candidates,
-          your notes, or any files. You can revoke it at any time; every step is audit-logged.
+          your notes, or any files. It expires by itself and you can revoke it at any time; every
+          step is audit-logged.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -137,6 +140,11 @@ export function ReportPanel({ jobId, candidateId }: { jobId: string; candidateId
                 Revoke
               </Button>
             </div>
+            {active ? (
+              <p className="text-xs" style={{ color: "var(--color-fg-muted)" }}>
+                It works until {linkDate(active.expiresAt)}.
+              </p>
+            ) : null}
           </div>
         ) : active ? (
           <div
@@ -152,7 +160,8 @@ export function ReportPanel({ jobId, candidateId }: { jobId: string; candidateId
             >
               Active link
             </span>
-            <span>created {shortDate(active.createdAt)}</span>
+            <span>created {linkDate(active.createdAt)}</span>
+            <span>expires {linkDate(active.expiresAt)}</span>
             <span>
               opened {active.readCount} {active.readCount === 1 ? "time" : "times"}
             </span>
@@ -160,6 +169,11 @@ export function ReportPanel({ jobId, candidateId }: { jobId: string; candidateId
               Revoke
             </Button>
           </div>
+        ) : expired ? (
+          <p className="text-xs" style={{ color: "var(--color-fg-muted)" }}>
+            The last link expired {linkDate(expired.expiresAt)} (opened {expired.readCount}{" "}
+            {expired.readCount === 1 ? "time" : "times"}).
+          </p>
         ) : null}
 
         {token ? null : (
@@ -178,7 +192,8 @@ export function ReportPanel({ jobId, candidateId }: { jobId: string; candidateId
                 style={{ borderColor: "var(--hl-border)", background: "var(--hl-input)" }}
               />
             </label>
-            <div>
+            <div className="flex flex-wrap items-center gap-3">
+              <LinkLifetime value={days} onChange={setDays} />
               <Button size="sm" disabled={busy} onClick={() => void create()}>
                 {busy ? "Generating…" : "Generate candidate link"}
               </Button>
@@ -186,11 +201,11 @@ export function ReportPanel({ jobId, candidateId }: { jobId: string; candidateId
           </div>
         )}
 
-        {links.length > 1 ? (
+        {earlier > 0 ? (
           <p className="text-xs" style={{ color: "var(--color-fg-muted)" }}>
-            {links.filter((l) => l.revokedAt !== null).length} earlier link
-            {links.filter((l) => l.revokedAt !== null).length === 1 ? "" : "s"} superseded or
-            revoked.
+            {earlier === 1
+              ? "1 earlier link no longer works."
+              : `${earlier} earlier links no longer work.`}
           </p>
         ) : null}
       </CardContent>

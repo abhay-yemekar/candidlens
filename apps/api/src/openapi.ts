@@ -1203,6 +1203,8 @@ export const openApiDocument = {
       get: {
         tags: ["Sharing"],
         summary: "List the job's public report links (token itself is never listed).",
+        description:
+          "Each link has `expiresAt`, and `revokedAt` when it was turned off. A link works until the earlier of the two.",
         parameters: [
           { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
         ],
@@ -1221,7 +1223,13 @@ export const openApiDocument = {
         parameters: [
           { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
         ],
-        requestBody: jsonBody({ type: "object", properties: { title: { type: "string" } } }),
+        requestBody: jsonBody({
+          type: "object",
+          properties: {
+            title: { type: "string" },
+            expiresInDays: { type: "integer", enum: [7, 30, 90], default: 30 },
+          },
+        }),
         responses: {
           201: ok({
             type: "object",
@@ -1231,6 +1239,7 @@ export const openApiDocument = {
                 properties: {
                   id: { type: "string", format: "uuid" },
                   token: { type: "string", description: "Opaque token; shown only here." },
+                  expiresAt: { type: "string", format: "date-time" },
                 },
               },
             },
@@ -1260,7 +1269,7 @@ export const openApiDocument = {
         tags: ["Sharing"],
         summary: "Public report behind a share token (no auth — the token is the credential).",
         description:
-          "Shareable projection only: labels, overalls, criterion scores and rationales. Never contact info, demographics, or resume files. 410 when revoked; 404 `no_report` when nothing scored yet. Counts a read for the owner.",
+          "Shareable projection only: labels, overalls, criterion scores and rationales. Never contact info, demographics, or resume files. 410 `revoked` or `expired` when the link is closed; 404 `no_report` when nothing scored yet. Counts a read for the owner.",
         parameters: [{ name: "token", in: "path", required: true, schema: { type: "string" } }],
         security: [],
         responses: {
@@ -1311,7 +1320,7 @@ export const openApiDocument = {
         tags: ["Portal"],
         summary: "List the job's candidate portal links.",
         description:
-          "Any org member. Link details only: id, candidateId, createdAt, submittedAt and revokedAt. A link's token is shown once, when it is created.",
+          "Any org member. Link details only: id, candidateId, createdAt, expiresAt, submittedAt and revokedAt. A link's token is shown once, when it is created.",
         parameters: [
           { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
         ],
@@ -1329,6 +1338,7 @@ export const openApiDocument = {
         tags: ["Portal"],
         summary:
           "Create a candidate portal link (opt-in demographics self-report). Token shown once.",
+        description: "The link works once, and expires after 30 days.",
         parameters: [
           { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
           {
@@ -1362,7 +1372,8 @@ export const openApiDocument = {
       get: {
         tags: ["Portal"],
         summary: "Public portal invitation (no auth — the token is the credential).",
-        description: "Job title + opt-in disclosure only. 410 revoked, 409 already submitted.",
+        description:
+          "Job title + opt-in disclosure only. 410 `revoked` or `expired`, 409 already submitted.",
         parameters: [{ name: "token", in: "path", required: true, schema: { type: "string" } }],
         security: [],
         responses: {
@@ -1409,7 +1420,7 @@ export const openApiDocument = {
     "/api/jobs/{jobId}/candidates/{candidateId}/report": {
       get: {
         tags: ["Candidate report"],
-        summary: "List this candidate's report links (read counts, revocation state).",
+        summary: "List this candidate's report links (read counts, expiry, revocation state).",
         parameters: [
           { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
           {
@@ -1438,7 +1449,10 @@ export const openApiDocument = {
         ],
         requestBody: jsonBody({
           type: "object",
-          properties: { message: { type: "string", maxLength: 500 } },
+          properties: {
+            message: { type: "string", maxLength: 500 },
+            expiresInDays: { type: "integer", enum: [7, 30, 90], default: 90 },
+          },
         }),
         responses: { 201: ok({ type: "object" }), 404: errorResponse, 409: errorResponse },
       },
@@ -1470,7 +1484,7 @@ export const openApiDocument = {
         tags: ["Candidate report"],
         summary: "Public candidate report (no auth — the token is the credential).",
         description:
-          "The candidate's own outcome: per-criterion scores with quoted evidence, anchored scale, overall band, optional recruiter note. No contact info, files, or other candidates. 410 revoked.",
+          "The candidate's own outcome: per-criterion scores with quoted evidence, anchored scale, overall band, optional recruiter note. No contact info, files, or other candidates. 410 `revoked` or `expired`.",
         parameters: [{ name: "token", in: "path", required: true, schema: { type: "string" } }],
         security: [],
         responses: {
