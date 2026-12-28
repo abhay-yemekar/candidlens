@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./secret-links": {
+      "types": "./dist/links/secret-links.d.ts",
+      "default": "./dist/links/secret-links.js"
     }
   },
   "scripts": {
