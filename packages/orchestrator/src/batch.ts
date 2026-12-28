@@ -192,7 +192,9 @@ export async function runBatch(
   const workers = Array.from({ length: Math.min(concurrency, rows.length) }, () => worker());
   await Promise.all(workers);
 
-  const stoppedBy = stop.aborted ? (opts?.signal?.aborted ? "shutdown" : "time_limit") : undefined;
+  const stopReason = opts?.signal?.aborted ? "shutdown" : "time_limit";
+  // Set below, once it is known whether the stop left anyone out.
+  let stoppedBy: BatchSummary["stopped"];
   // Persisted so the UI can name each failure and offer a retry — a failed
   // candidate must never silently vanish.
   const result = await db.transaction(async (tx) => {
@@ -202,11 +204,16 @@ export async function runBatch(
       { id: runId, jobId: input.jobId, rubricVersion: rubricRow.version },
       candidateIds,
       {
-        errorFor: (id) => errors.get(id) ?? STOPPED_ERRORS[stoppedBy ?? "shutdown"],
+        errorFor: (id) => errors.get(id) ?? STOPPED_ERRORS[stopReason],
         finishedAt: new Date(),
       },
     );
     if (closed === null) return null;
+    // The stop can come while the last candidate is being saved: then the
+    // batch is done, and "stopped" would send the caller back for nobody.
+    if (stop.aborted && closed.failures.some((f) => !errors.has(f.candidateId))) {
+      stoppedBy = stopReason;
+    }
     await appendAuditIn(tx, {
       orgId: input.orgId,
       actorId: scope.actorId,

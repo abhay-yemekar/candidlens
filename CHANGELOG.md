@@ -30,6 +30,9 @@ documented here. Format follows
   job page and the CLI go on by themselves until everyone is scored. A run
   whose server went away is closed the next time the job is opened, with
   its finished scores kept and the rest ready to retry (#256).
+- A batch that reached the time limit while saving its last candidate said
+  it had stopped, and the job page then showed an error for a run in which
+  everyone was scored (#262).
 - "Retry failed" finishes the same run, with the rubric it began with. It
   used to start a new run with only those candidates, which left everyone
   else out of the shared report (#256).
