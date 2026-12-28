@@ -60,6 +60,16 @@ documented here. Format follows
   tokens, and a new link's token is never stored. The tokens of links made
   earlier stay in their old column, which nothing reads, until the next
   migration removes it (#260).
+- Rate limits hold across server instances. Each instance kept its own
+  count, so the hosted app could allow several times the limit. Sign-in, the
+  public tools and the public parser now count in the database, under a
+  keyed hash instead of the visitor's address. If the database does not
+  count, an instance counts for itself, as before (#265).
+- Cover letters and interview practice have a limit for everyone together,
+  120 runs an hour like the resume check. Many visitors at once could run
+  up the model's cost without one (#265).
+- A visitor who is over their own limit no longer uses up the runs that
+  everyone shares (#265).
 - Share, candidate report and portal links open without an account, so
   their address is the key, and it was being copied elsewhere: to PostHog
   with every page view, to the API's log, and to Sentry with an error.

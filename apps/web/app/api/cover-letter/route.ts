@@ -4,12 +4,13 @@
  * Privacy-first by construction: the letter is generated from the request
  * body and returned; nothing is persisted, logged, or added to any
  * training set. Rate limits mirror the self-check endpoint but tighter
- * (5/hour/IP) — letters are the heavier call.
+ * per visitor — letters are the heavier call.
  *
  * No LLM configured → an honest fill-in template, clearly labeled, never
  * passed off as AI-crafted.
  */
 
+import { limitPublicRun } from "@candidlens/api/public-limits";
 import { type ProviderConfig, readSetting, resolveLanguageModel } from "@candidlens/core";
 import { generateText } from "ai";
 import { type NextRequest, NextResponse } from "next/server";
@@ -17,33 +18,9 @@ import { type NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const LETTERS_PER_IP_PER_HOUR = 5;
 const MAX_RESUME_CHARS = 30_000;
 const MAX_JD_CHARS = 15_000;
 const MAX_LETTER_CHARS = 4_000;
-
-interface Bucket {
-  count: number;
-  resetAt: number;
-}
-const ipBuckets = new Map<string, Bucket>();
-
-function bucketFor(key: string, limit: number): { allowed: boolean; resetAt: number } {
-  const now = Date.now();
-  const bucket = ipBuckets.get(key);
-  if (!bucket || bucket.resetAt <= now) {
-    ipBuckets.set(key, { count: 1, resetAt: now + 3_600_000 });
-    return { allowed: true, resetAt: now + 3_600_000 };
-  }
-  if (bucket.count >= limit) return { allowed: false, resetAt: bucket.resetAt };
-  bucket.count += 1;
-  return { allowed: true, resetAt: bucket.resetAt };
-}
-
-function clientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  return forwarded ? (forwarded.split(",")[0] ?? "unknown").trim() : "unknown";
-}
 
 function readLlmConfig(): ProviderConfig | null {
   const provider = readSetting("LLM_PROVIDER")?.trim();
@@ -180,17 +157,17 @@ function templateLetter(resumeText: string, jd: string): string {
 }
 
 export async function POST(req: NextRequest) {
-  const limit = bucketFor(`cl:${clientIp(req)}`, LETTERS_PER_IP_PER_HOUR);
-  if (!limit.allowed) {
+  const limited = await limitPublicRun("cover-letter", req);
+  if (limited) {
     return NextResponse.json(
       {
         ok: false,
-        error: "That's more drafts than we can generate per hour — please try again later.",
+        error:
+          limited.by === "everyone"
+            ? "The free letter drafts are busy right now — try again in about an hour."
+            : "That's more drafts than we can generate per hour — please try again later.",
       },
-      {
-        status: 429,
-        headers: { "retry-after": String(Math.ceil((limit.resetAt - Date.now()) / 1000)) },
-      },
+      { status: 429, headers: { "retry-after": String(limited.retryAfter) } },
     );
   }
 

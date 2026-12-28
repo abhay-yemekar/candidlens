@@ -5,11 +5,11 @@
  * resume (multipart file or raw text) into the same JSON-Resume-compatible
  * profile the product's ingest pipeline produces — using an org API token
  * (the same `hl_…` credentials the ATS webhook uses) and storing nothing.
- * We parse and hand the profile back; the only database write is the
- * token's lastUsedAt.
+ * We parse and hand the profile back; the only database writes are the
+ * token's lastUsedAt and its request count.
  *
- * Rate limited per token (fixed 60-second window, per warm instance —
- * CANDIDLENS_PARSE_RATE_LIMIT, default 60/min). 429 responses carry
+ * Rate limited per token (fixed 60-second window, counted across server
+ * instances — CANDIDLENS_PARSE_RATE_LIMIT, default 60/min). 429 responses carry
  * Retry-After plus X-RateLimit-* headers.
  *
  * Privacy posture: the caller's document is processed in memory and
@@ -29,6 +29,7 @@ import {
   readSetting,
   textHash,
 } from "@candidlens/core";
+import { createRateLimiter } from "@candidlens/db/rate-limit";
 import { Hono } from "hono";
 import { authenticateToken } from "../token-auth.js";
 import type { AppEnv } from "../types.js";
@@ -36,28 +37,7 @@ import type { AppEnv } from "../types.js";
 /** Raw-text body cap for the JSON variant (same order as a big resume). */
 const MAX_TEXT_CHARS = 200_000;
 
-/** Fixed-window rate buckets, keyed by token id (per warm instance). */
-const buckets = new Map<string, { count: number; resetAt: number }>();
 const WINDOW_MS = 60_000;
-
-function rateLimit(tokenId: string): { ok: boolean; retryAfter: number; limit: number } {
-  const limit = Number(readSetting("PARSE_RATE_LIMIT") ?? "") || 60;
-  const now = Date.now();
-  const bucket = buckets.get(tokenId);
-  if (!bucket || bucket.resetAt <= now) {
-    buckets.set(tokenId, { count: 1, resetAt: now + WINDOW_MS });
-    if (buckets.size > 10_000) {
-      // Prune expired buckets so the map stays bounded on long-lived workers.
-      for (const [key, b] of buckets) if (b.resetAt <= now) buckets.delete(key);
-    }
-    return { ok: true, retryAfter: 0, limit };
-  }
-  bucket.count += 1;
-  if (bucket.count > limit) {
-    return { ok: false, retryAfter: Math.max(1, Math.ceil((bucket.resetAt - now) / 1000)), limit };
-  }
-  return { ok: true, retryAfter: 0, limit };
-}
 
 /** Human-readable warnings derived from the extraction, parse and format check. */
 function warningsFor(
@@ -103,18 +83,23 @@ export function publicParseRoutes(): Hono<AppEnv> {
       );
     }
 
-    const limit = rateLimit(auth.tokenId);
-    if (!limit.ok) {
+    const limit = Number(readSetting("PARSE_RATE_LIMIT") ?? "") || 60;
+    const { allowed, retryAfter } = await createRateLimiter(db)(
+      `parse:${auth.tokenId}`,
+      limit,
+      WINDOW_MS,
+    );
+    if (!allowed) {
       return c.json(
         {
           ok: false,
           error: "rate_limited",
-          message: `Rate limit of ${limit.limit} requests/minute exceeded.`,
+          message: `Rate limit of ${limit} requests/minute exceeded.`,
         },
         429,
         {
-          "Retry-After": String(limit.retryAfter),
-          "X-RateLimit-Limit": String(limit.limit),
+          "Retry-After": String(retryAfter),
+          "X-RateLimit-Limit": String(limit),
           "X-RateLimit-Remaining": "0",
         },
       );

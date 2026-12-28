@@ -6,10 +6,10 @@
  * (or on provider failure) it falls back to a deterministic heuristic
  * scorer so the demo always works — the UI labels which mode ran.
  *
- * Rate limiting is in-memory per IP (this is a demo endpoint, not a
- * public API): 20 runs/hour/IP, 400/hour globally. Results are cached
- * per resume so repeat plays are instant and cheap.
+ * Rate limits: PUBLIC_LIMITS in apps/api/src/public-limits.ts. Results
+ * are cached per resume so repeat plays are instant and cheap.
  */
+import { limitPublicRun } from "@candidlens/api/public-limits";
 import {
   type ProviderConfig,
   readSetting,
@@ -22,35 +22,7 @@ import { DEMO_RESUMES, DEMO_RUBRIC } from "@/lib/demo-data";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const RUNS_PER_IP_PER_HOUR = 20;
-const RUNS_GLOBAL_PER_HOUR = 400;
-
-interface Bucket {
-  count: number;
-  resetAt: number;
-}
-const ipBuckets = new Map<string, Bucket>();
-let globalCount = 0;
-let globalResetAt = Date.now() + 3_600_000;
-
 const llmCache = new Map<string, unknown>();
-
-function bucketFor(key: string, limit: number): { allowed: boolean; resetAt: number } {
-  const now = Date.now();
-  const bucket = ipBuckets.get(key);
-  if (!bucket || bucket.resetAt <= now) {
-    ipBuckets.set(key, { count: 1, resetAt: now + 3_600_000 });
-    return { allowed: true, resetAt: now + 3_600_000 };
-  }
-  if (bucket.count >= limit) return { allowed: false, resetAt: bucket.resetAt };
-  bucket.count += 1;
-  return { allowed: true, resetAt: bucket.resetAt };
-}
-
-function clientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  return forwarded ? (forwarded.split(",")[0] ?? "unknown").trim() : "unknown";
-}
 
 function readLlmConfig(): ProviderConfig | null {
   const provider = readSetting("LLM_PROVIDER")?.trim();
@@ -130,25 +102,16 @@ function heuristicScore(resumeText: string) {
 }
 
 export async function POST(req: NextRequest) {
-  const now = Date.now();
-  if (globalResetAt <= now) {
-    globalCount = 0;
-    globalResetAt = now + 3_600_000;
-  }
-  globalCount += 1;
-  if (globalCount > RUNS_GLOBAL_PER_HOUR) {
-    return NextResponse.json({ error: "Demo is busy — try again in an hour." }, { status: 429 });
-  }
-
-  const ip = clientIp(req);
-  const bucket = bucketFor(ip, RUNS_PER_IP_PER_HOUR);
-  if (!bucket.allowed) {
+  const limited = await limitPublicRun("demo", req);
+  if (limited) {
     return NextResponse.json(
-      { error: "Rate limit reached for this demo (20 runs/hour). Self-host for unlimited use." },
       {
-        status: 429,
-        headers: { "retry-after": String(Math.ceil((bucket.resetAt - Date.now()) / 1000)) },
+        error:
+          limited.by === "everyone"
+            ? "Demo is busy — try again in an hour."
+            : "Rate limit reached for this demo (20 runs/hour). Self-host for unlimited use.",
       },
+      { status: 429, headers: { "retry-after": String(limited.retryAfter) } },
     );
   }
 

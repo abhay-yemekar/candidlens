@@ -272,7 +272,7 @@ curl http://localhost:4000/api/jobs -b cookies.txt`}</code>
       </p>
       <p>
         Public parse is rate-limited per token: 60 requests a minute by default, set by{" "}
-        <code>CANDIDLENS_PARSE_RATE_LIMIT</code>. Each server instance keeps its own count. Over the
+        <code>CANDIDLENS_PARSE_RATE_LIMIT</code>. All server instances share one count. Over the
         limit you get <code>429 rate_limited</code> with a <code>Retry-After</code> header.
       </p>
 

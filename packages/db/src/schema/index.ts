@@ -15,5 +15,6 @@ export {
 export * from "./jobs.js";
 export * from "./org-settings.js";
 export * from "./portal.js";
+export * from "./rate-limits.js";
 export * from "./scoring.js";
 export * from "./sharing.js";
