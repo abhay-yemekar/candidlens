@@ -9,6 +9,7 @@ import { AppShell } from "@/components/app-shell";
 import { NoticeBanner } from "@/components/notice-banner";
 import { trackEvent } from "@/lib/analytics";
 import {
+  auditExportUrl,
   type CandidateRow,
   deleteCandidate,
   deleteJob,
@@ -20,10 +21,12 @@ import {
   listRuns,
   type RubricVersion,
   type RunRow,
+  resumeFileUrl,
   retryFailed,
   type ScoreSummary,
   updateJob,
 } from "@/lib/api";
+import { API_URL } from "@/lib/env";
 import { candidateLabel, cap, fileLabel, modelLabel, pagesLabel, timeAgo } from "@/lib/format";
 import { type ScoreProgress, scoreToTheEnd } from "@/lib/scoring";
 import { BiasAuditCard } from "./bias-audit";
@@ -143,9 +146,7 @@ export default function JobDetailPage() {
       let summary: ZipSummary | null = null;
       for (const file of Array.from(files)) {
         const isZip = file.name.toLowerCase().endsWith(".zip");
-        const endpoint = isZip
-          ? `${process.env["NEXT_PUBLIC_API_URL"] ?? "http://localhost:4000"}/api/jobs/${jobId}/candidates/zip`
-          : `${process.env["NEXT_PUBLIC_API_URL"] ?? "http://localhost:4000"}/api/jobs/${jobId}/candidates`;
+        const endpoint = `${API_URL}/api/jobs/${jobId}/candidates${isZip ? "/zip" : ""}`;
         const form = new FormData();
         form.append("file", file);
         const res = await fetch(endpoint, { method: "POST", body: form, credentials: "include" });
@@ -296,7 +297,7 @@ export default function JobDetailPage() {
                   Edit
                 </Button>
                 <a
-                  href={`/api/jobs/${jobId}/audit-export.csv`}
+                  href={auditExportUrl(jobId)}
                   download
                   title="Download the hash-chained audit log for this job as CSV"
                   className="inline-flex h-8 items-center rounded-[var(--radius-control)] border px-3 text-sm font-medium transition-colors hover:bg-[var(--hl-ink-3)]"
@@ -576,7 +577,7 @@ export default function JobDetailPage() {
                           <td className="px-4 py-2.5 text-right">
                             <span className="flex flex-nowrap items-center justify-end gap-1.5">
                               <a
-                                href={`/api/jobs/${jobId}/candidates/${c.id}/resume`}
+                                href={resumeFileUrl(jobId, c.id)}
                                 target="_blank"
                                 rel="noreferrer"
                                 aria-label={`View original resume — ${candidateLabel(c.id, c.sourceFileKey)}`}

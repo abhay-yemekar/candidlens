@@ -11,7 +11,7 @@ import {
   authSubmitClass,
 } from "@/components/auth-card";
 import { PasswordInput } from "@/components/password-input";
-import { authClient, userTrack } from "@/lib/auth-client";
+import { authClient, fetchFreshTrack } from "@/lib/auth-client";
 import { EMAIL_ENABLED } from "@/lib/env";
 
 /**
@@ -21,16 +21,7 @@ import { EMAIL_ENABLED } from "@/lib/env";
  * in and landed on the recruiter Jobs page (or vice versa).
  */
 async function landOnSideHome(): Promise<void> {
-  let side: "candidate" | "recruiter" | null = null;
-  try {
-    const res = await fetch("/api/auth/get-session", { credentials: "include" });
-    if (res.ok) {
-      const data = (await res.json()) as { user?: Record<string, unknown> } | null;
-      side = userTrack(data?.user);
-    }
-  } catch {
-    // Fall through to the default landing below.
-  }
+  const side = await fetchFreshTrack();
   window.location.assign(
     side === "candidate" ? "/candidate" : side === "recruiter" ? "/jobs" : "/track",
   );

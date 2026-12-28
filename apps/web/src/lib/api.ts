@@ -326,6 +326,13 @@ export const deleteCandidate = (
     ...init,
   });
 
+/** The original resume file (opens in a new tab). */
+export const resumeFileUrl = (jobId: string, candidateId: string) =>
+  `${API_URL}/api/jobs/${jobId}/candidates/${candidateId}/resume`;
+
+/** The job's audit log as a CSV download. */
+export const auditExportUrl = (jobId: string) => `${API_URL}/api/jobs/${jobId}/audit-export.csv`;
+
 export const listRuns = (jobId: string, init?: RequestInit & { serverCookie?: string | null }) =>
   apiFetch<{ ok: true; runs: RunRow[] }>(`/api/jobs/${jobId}/runs`, { ...init });
 
@@ -687,7 +694,7 @@ export const fetchPublicReport = (token: string) =>
 
 /** Download the printable interview kit (opens in a new tab for print→PDF). */
 export const interviewKitHtmlUrl = (jobId: string, runId: string, candidateId: string) =>
-  `/api/jobs/${jobId}/runs/${runId}/interview-kit.html?candidate=${candidateId}`;
+  `${API_URL}/api/jobs/${jobId}/runs/${runId}/interview-kit.html?candidate=${candidateId}`;
 
 export interface PortalLinkRow {
   id: string;

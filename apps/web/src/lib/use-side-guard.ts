@@ -1,20 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { userTrack, useSession } from "@/lib/auth-client";
-
-type Side = "candidate" | "recruiter";
-
-async function fetchFreshTrack(): Promise<Side | null> {
-  try {
-    const res = await fetch("/api/auth/get-session", { credentials: "include" });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { user?: Record<string, unknown> } | null;
-    return userTrack(data?.user);
-  } catch {
-    return null;
-  }
-}
+import { fetchFreshTrack, type UserTrack, userTrack, useSession } from "@/lib/auth-client";
 
 /**
  * Side guard — a hard client-side invariant: while on a recruiter page the
@@ -34,7 +21,7 @@ async function fetchFreshTrack(): Promise<Side | null> {
  * Returns `guarding` while the check is in flight so pages can hold render
  * (no flash of the wrong side's content).
  */
-export function useSideGuard(side: Side): { guarding: boolean } {
+export function useSideGuard(side: UserTrack): { guarding: boolean } {
   const { data: session, isPending } = useSession();
   const track = userTrack(session?.user);
   const [state, setState] = useState<"checking" | "ok">("checking");
