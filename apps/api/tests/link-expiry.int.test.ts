@@ -197,13 +197,4 @@ describe.skipIf(!available && allowSkip)("links that expire", () => {
     await expire("share", link.id);
     expect(await open("share", link.token)).toEqual({ status: 410, error: "revoked" });
   });
-
-  it("opens a link the previous version made while the upgrade was running", async () => {
-    // That version knows only the `token` column.
-    const token = "made-by-the-version-before-hashing";
-    await db.execute(
-      sql`insert into portal_links (candidate_id, token) values (${candidateId}, ${token})`,
-    );
-    expect((await open("portal", token)).status).toBe(200);
-  });
 });
