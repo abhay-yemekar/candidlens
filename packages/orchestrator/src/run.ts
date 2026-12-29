@@ -49,7 +49,14 @@ interface ScoreOneParams {
   orgId: string;
   jobId: string;
   rubric: RunRubricRow;
-  candidate: { id: string; documentId: string; rawText: string };
+  candidate: {
+    id: string;
+    documentId: string;
+    /** What the model reads: hidden text and, if blind, identity blanked. */
+    rawText: string;
+    /** How many hidden parts were left out of it, for the audit entry. */
+    hiddenParts?: number;
+  };
 }
 
 /**
@@ -149,6 +156,7 @@ async function saveScores(
         promptHash: result.promptHash,
         modelId: result.modelId,
         needsAdjudication: result.needsAdjudication,
+        hiddenParts: candidate.hiddenParts ?? 0,
       },
     });
     const [run] = await tx

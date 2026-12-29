@@ -33,12 +33,12 @@ packages/
 
 | Module       | What it does                                                                                                                                                           |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `extract/`   | PDF (unpdf), DOCX (mammoth), TXT and MD to text; magic-byte sniffing; detects scanned PDFs (there is no OCR, so they are rejected with a clear message)                |
+| `extract/`   | PDF (unpdf), DOCX (mammoth), TXT and MD to text; magic-byte sniffing; finds text a reader can't see; rejects scanned PDFs with a clear message (there is no OCR)       |
 | `parse/`     | Text to a Zod-validated `Candidate`; the ATS format check (a deterministic parse simulation); writing-style signals                                                    |
 | `dedupe/`    | SHA-256 content hash; fuzzy name and email matching (in core, not yet used by uploads)                                                                                 |
 | `rubric/`    | Job description to weighted criteria with anchored 0–5 scales; versioned, forkable JSON rubrics                                                                        |
 | `score/`     | Rubric + resume to per-criterion scores with evidence; weighted overall; the four-fifths adverse-impact audit; pool statistics (in core, not yet shown in the product) |
-| `evidence/`  | Locates each quoted passage in the resume text, tolerating whitespace and typographic differences                                                                      |
+| `evidence/`  | Locates each quoted passage in the resume text, tolerating whitespace and typographic differences; a short quote must be whole words that say something                |
 | `llm/`       | Provider registry, failover chain, structured output with a repair round, prompt hashing                                                                               |
 | `mask/`      | Blind review: identity masking that keeps evidence offsets aligned                                                                                                     |
 | `search/`    | Chunking and embeddings for semantic search and "ask" over resumes                                                                                                     |
@@ -58,10 +58,13 @@ packages/
 ```
 Upload → size and type check → magic-byte sniff → extract text
   → reject scanned or empty documents (no OCR)
+  → find text a reader can't see: kept and reported, but left out below
   → parse → Candidate record, content hash, ATS format check
   → same text already in this job? skip (idempotent re-upload)
   → scoring run (runBatch): bounded concurrency (default 2), rate-limit-aware
     retries (default 5 attempts), per-candidate failures recorded on the run
+      → the resume goes between tags whose id is a hash of the resume, so it
+        can't contain its own closing tag
       → one structured-output call per candidate, temperature 0:
         every criterion gets a 0–5 score, confidence, rationale and a quote
       → each quote is located in the resume; a positive score whose quote
@@ -69,6 +72,14 @@ Upload → size and type check → magic-byte sniff → extract text
   → weighted overall (0–100)
   → hash-chained audit entry
 ```
+
+### Text a reader can't see
+
+A resume can hold text that only software reads: white on white, a point high, drawn invisibly, marked as hidden in Word, or spelled in characters no font draws. `extract/` finds it at upload (`documentText`), and the result is stored with the document. The full text stays as it is, so every position still fits; the profile, search embeddings and the model get the text with the hidden parts as spaces (`visibleText`). A resume uploaded before the check is read again from its stored file the next time it is scored.
+
+The check only counts what is certain, because leaving out text that a reader does see would cost a candidate a fair score. It does not judge text over photos, patterns and see-through shapes, colors in a Word file with drawings behind its text, or the text layer of a scanned page. Text that is covered by a shape drawn over it is not found.
+
+Visible lines that read like instructions to the model ("ignore all previous instructions") are pointed out to the recruiter and scored as text. Neither kind of note changes a score. Keyword search and Ask do not leave hidden text out yet.
 
 Runs execute inside the API request. There is no durable job queue yet (audit item A1, planned for Phase 4).
 

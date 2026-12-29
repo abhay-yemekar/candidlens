@@ -17,6 +17,7 @@
 import { limitPublicRun } from "@candidlens/api/public-limits";
 import type { Criterion, Rubric } from "@candidlens/core";
 import {
+  documentText,
   ExtractionError,
   extractDocument,
   isSupportedExtension,
@@ -30,6 +31,7 @@ import {
   skillGraph,
   skillsInText,
   sniffKind,
+  visibleText,
 } from "@candidlens/core";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -240,7 +242,8 @@ export async function POST(req: NextRequest) {
           );
         }
         const extracted = await extractDocument(bytes, kind);
-        resumeText = extracted.pages.join("\n");
+        const { text, hiddenText } = documentText(extracted, "\n");
+        resumeText = visibleText(text, hiddenText);
       }
     } else {
       const body = (await req.json().catch(() => ({}))) as { resumeText?: unknown; jd?: unknown };

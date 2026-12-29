@@ -21,6 +21,25 @@ export interface ExtractedDocument {
   layoutHints: LayoutHints;
   /** True when the document looks scanned and needs OCR (not yet implemented). */
   needsOcr: boolean;
+  /**
+   * Text in `pages` that a person looking at the document can't see, by
+   * page and position in that page's text.
+   */
+  hiddenText: Array<HiddenText & { page: number }>;
+  /** False when some of the document could not be checked for hidden text. */
+  hiddenTextChecked: boolean;
+}
+
+/**
+ * Why a reader can't see it: the color of its background, too small to
+ * read, drawn or marked as not shown, or characters no font draws.
+ */
+export type HiddenTextReason = "color" | "tiny" | "not_shown" | "characters";
+
+export interface HiddenText {
+  start: number;
+  end: number;
+  reason: HiddenTextReason;
 }
 
 export type ExtractedKind = "pdf" | "docx" | "txt" | "md";
@@ -45,6 +64,15 @@ export const extractedDocumentSchema: z.ZodType<ExtractedDocument> = z.object({
     emptyPageIndices: z.array(z.number().int().nonnegative()),
   }),
   needsOcr: z.boolean(),
+  hiddenText: z.array(
+    z.object({
+      page: z.number().int().nonnegative(),
+      start: z.number().int().nonnegative(),
+      end: z.number().int().positive(),
+      reason: z.enum(["color", "tiny", "not_shown", "characters"]),
+    }),
+  ),
+  hiddenTextChecked: z.boolean(),
 });
 
 /** Errors thrown by extraction, typed per the repo error standard. */

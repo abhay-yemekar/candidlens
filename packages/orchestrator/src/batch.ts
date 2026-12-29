@@ -7,11 +7,12 @@
  * with the candidates it didn't get to left for a retry.
  */
 
-import { blindView, type LanguageModel, modelIdOf } from "@candidlens/core";
+import { blindView, type LanguageModel, modelIdOf, visibleText } from "@candidlens/core";
 import type { Database } from "@candidlens/db";
 import { candidates, documents, jobs, rubrics, scoringRuns } from "@candidlens/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { appendAuditIn, lockAuditIn } from "./audit.js";
+import { hiddenTextOf } from "./hidden-text.js";
 import type { BatchSummary } from "./orchestrator.js";
 import { type ScoreOneContext, type ScoreOneInvocation, scoreOneCandidate } from "./run.js";
 import { closeRunIn, openRun, reopenRun } from "./run-state.js";
@@ -101,6 +102,7 @@ export async function runBatch(
       candidateId: candidates.id,
       documentId: documents.id,
       rawText: documents.rawText,
+      layoutMeta: documents.layoutMeta,
     })
     .from(candidates)
     .innerJoin(documents, eq(documents.candidateId, candidates.id))
@@ -117,7 +119,15 @@ export async function runBatch(
   // cues. blindView preserves string length, so evidence offsets stay
   // aligned with the unmasked resume the reviewer later sees.
   const blind = job.blindReviewDefault;
-  const maskedRows = blind ? rows.map((r) => ({ ...r, rawText: blindView(r.rawText) })) : rows;
+  //
+  // Text a reader can't see is blanked the same way, so what the model
+  // reads is what the recruiter can see. This waits for the candidate's
+  // turn: a resume from before the check is read from its file again.
+  const textFor = async (row: (typeof rows)[number]) => {
+    const hidden = await hiddenTextOf(db, row);
+    const shown = visibleText(row.rawText, hidden);
+    return { text: blind ? blindView(shown) : shown, hidden: hidden.length };
+  };
   const candidateIds = rows.map((r) => r.candidateId);
 
   let runId: string;
@@ -159,16 +169,23 @@ export async function runBatch(
 
   async function worker(): Promise<void> {
     while (cursor < rows.length && !stop.aborted) {
-      const row = maskedRows[cursor];
+      const row = rows[cursor];
       cursor += 1;
       if (!row) continue;
-      const work = scoreOneCandidate(ctx, {
-        runId,
-        orgId: input.orgId,
-        jobId: input.jobId,
-        rubric,
-        candidate: { id: row.candidateId, documentId: row.documentId, rawText: row.rawText },
-      });
+      const work = textFor(row).then(({ text, hidden }) =>
+        scoreOneCandidate(ctx, {
+          runId,
+          orgId: input.orgId,
+          jobId: input.jobId,
+          rubric,
+          candidate: {
+            id: row.candidateId,
+            documentId: row.documentId,
+            rawText: text,
+            hiddenParts: hidden,
+          },
+        }),
+      );
       // Left behind by a stop, it can still fail later, with nobody waiting.
       work.catch(() => undefined);
       let ok = true;

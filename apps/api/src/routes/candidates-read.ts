@@ -1,10 +1,36 @@
-import { skillGraph, skillsInText } from "@candidlens/core";
+import {
+  findInstructionLines,
+  type HiddenText,
+  maskContacts,
+  skillGraph,
+  skillsInText,
+  storedHiddenText,
+  visibleText,
+} from "@candidlens/core";
 import { candidates, decisions, documents } from "@candidlens/db";
 import { and, count, desc, eq, ilike, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { blindView } from "../blind.js";
 import type { AppEnv } from "../types.js";
 import { loadOrgJob } from "./jobs.js";
+
+/**
+ * The blind view of a document that may have hidden text. The name is the
+ * first line a reader sees, so it is looked for in the visible text: a
+ * hidden line above it must not be masked in its place. The hidden parts
+ * stay readable, without contact details.
+ */
+function blindDocument(rawText: string, shown: string, hidden: readonly HiddenText[]): string {
+  const masked = blindView(shown);
+  const parts: string[] = [];
+  let at = 0;
+  for (const { start, end } of hidden) {
+    parts.push(masked.slice(at, start), maskContacts(rawText.slice(start, end)));
+    at = end;
+  }
+  parts.push(masked.slice(at));
+  return parts.join("");
+}
 
 /** Candidate read routes, mounted at /api/jobs/:jobId/candidates. */
 export function candidateReadRoutes(): Hono<AppEnv> {
@@ -102,7 +128,19 @@ export function candidateReadRoutes(): Hono<AppEnv> {
     // info and the uploaded-filename label are withheld with the rest —
     // contact details are the strongest identity cue a resume has.
     const blind = c.req.query("blind") === "1";
-    const masked = blind ? docs.map((d) => ({ ...d, rawText: blindView(d.rawText) })) : docs;
+    // What a recruiter should know about the text itself: parts a reader
+    // can't see, and lines that read like orders to the model. Positions
+    // in rawText; blind masking doesn't move them.
+    const noted = docs.map((d) => {
+      const hiddenText = storedHiddenText(d.layoutMeta);
+      const shown = visibleText(d.rawText, hiddenText?.spans ?? []);
+      return {
+        ...d,
+        rawText: blind ? blindDocument(d.rawText, shown, hiddenText?.spans ?? []) : d.rawText,
+        hiddenText,
+        instructionLines: findInstructionLines(shown),
+      };
+    });
     const candidateOut = blind
       ? { ...candidate, sourceFileKey: null, contactEmail: null, contactPhone: null }
       : candidate;
@@ -116,7 +154,7 @@ export function candidateReadRoutes(): Hono<AppEnv> {
     return c.json({
       ok: true,
       candidate: candidateOut,
-      documents: masked,
+      documents: noted,
       decisions: decisionRows,
     });
   });

@@ -346,6 +346,31 @@ export const getRun = (
     { ...init },
   );
 
+export interface CandidateDocument {
+  id: string;
+  kind: string;
+  /** Extracted text; positions below count in it. */
+  rawText: string;
+  pageCount: number | null;
+  layoutMeta: {
+    kind?: string;
+    charCount?: number;
+    lowTextDensity?: boolean;
+    atsFormat?: {
+      verdict: "pass" | "warn" | "fail";
+      score: number;
+      findings: Array<{ code: string; label: string; detail: string }>;
+    };
+  } | null;
+  /** Parts a reader of the file can't see; null until it was checked. */
+  hiddenText: {
+    complete: boolean;
+    spans: Array<{ start: number; end: number; reason: string }>;
+  } | null;
+  /** Visible lines that read like instructions to the AI. */
+  instructionLines: Array<{ start: number; end: number }>;
+}
+
 export const getCandidate = (
   jobId: string,
   candidateId: string,
@@ -354,22 +379,7 @@ export const getCandidate = (
   apiFetch<{
     ok: true;
     candidate: { id: string; sourceFileKey: string | null };
-    documents: Array<{
-      id: string;
-      kind: string;
-      rawText: string;
-      pageCount: number | null;
-      layoutMeta: {
-        kind?: string;
-        charCount?: number;
-        lowTextDensity?: boolean;
-        atsFormat?: {
-          verdict: "pass" | "warn" | "fail";
-          score: number;
-          findings: Array<{ code: string; label: string; detail: string }>;
-        };
-      } | null;
-    }>;
+    documents: CandidateDocument[];
     decisions: Array<{ stage: Stage; reason: string; decidedAt: string }>;
   }>(`/api/jobs/${jobId}/candidates/${candidateId}${opts.blind ? "?blind=1" : ""}`, opts);
 

@@ -6,45 +6,19 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { NoticeBanner } from "@/components/notice-banner";
-import { getCandidate, getRun, interviewKitHtmlUrl, type RunCandidate } from "@/lib/api";
+import { ResumeText, TextNotes, TextSource } from "@/components/resume-text";
+import {
+  type CandidateDocument,
+  getCandidate,
+  getRun,
+  interviewKitHtmlUrl,
+  type RunCandidate,
+  resumeFileUrl,
+} from "@/lib/api";
 import { candidateLabel, cap, fileLabel, modelLabel } from "@/lib/format";
+import type { Span } from "@/lib/resume-text";
 
 import { SharePanel } from "./share-panel";
-
-interface Span {
-  start: number;
-  end: number;
-}
-
-/** Merge overlapping spans so highlights never double-render. */
-function mergeSpans(spans: Span[]): Span[] {
-  const sorted = [...spans].sort((a, b) => a.start - b.start);
-  const out: Span[] = [];
-  for (const s of sorted) {
-    const last = out[out.length - 1];
-    if (last && s.start <= last.end) {
-      last.end = Math.max(last.end, s.end);
-    } else {
-      out.push({ ...s });
-    }
-  }
-  return out;
-}
-
-/** Split text into plain/highlighted segments for span rendering. */
-function segment(text: string, spans: Span[]) {
-  const parts: Array<{ text: string; span?: Span }> = [];
-  let cursor = 0;
-  for (const s of mergeSpans(spans)) {
-    const start = Math.min(Math.max(s.start, 0), text.length);
-    const end = Math.min(Math.max(s.end, 0), text.length);
-    if (start > cursor) parts.push({ text: text.slice(cursor, start) });
-    parts.push({ text: text.slice(start, end), span: { start, end } });
-    cursor = end;
-  }
-  if (cursor < text.length) parts.push({ text: text.slice(cursor) });
-  return parts;
-}
 
 /** "system-design" → "System design". */
 function criterionTitle(key: string): string {
@@ -210,7 +184,10 @@ export default function RunPage() {
     rubricVersion: number;
     status: string;
   } | null>(null);
-  const [docText, setDocText] = useState<string | null>(null);
+  /** Kept with its candidate, so nobody's notes show on another's card. */
+  const [loaded, setLoaded] = useState<{ candidateId: string; doc: CandidateDocument } | null>(
+    null,
+  );
   const [docName, setDocName] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [compare, setCompare] = useState<string[]>([]);
@@ -241,16 +218,24 @@ export default function RunPage() {
   // Load the selected candidate's resume text (the evidence target).
   useEffect(() => {
     if (!selected) return;
+    let current = true;
     (async () => {
       try {
         const detail = await getCandidate(jobId, selected);
-        setDocText(detail.documents[0]?.rawText ?? "");
+        if (!current) return;
+        const doc = detail.documents[0];
+        setLoaded(doc ? { candidateId: selected, doc } : null);
         setDocName(fileLabel(detail.candidate?.sourceFileKey ?? null));
       } catch {
-        setDocText(null);
+        if (current) setLoaded(null);
       }
     })();
+    return () => {
+      current = false;
+    };
   }, [jobId, selected]);
+
+  const doc = loaded?.candidateId === selected ? loaded.doc : null;
 
   const current = useMemo(
     () => candidates.find((c) => c.candidateId === selected) ?? null,
@@ -264,8 +249,6 @@ export default function RunPage() {
       ),
     [current],
   );
-
-  const segments = useMemo(() => (docText ? segment(docText, allSpans) : []), [docText, allSpans]);
 
   const jumpTo = useCallback((start: number, end: number) => {
     const id = `ev-${start}-${end}`;
@@ -438,6 +421,9 @@ export default function RunPage() {
                 </CardHeader>
                 {c.candidateId === selected && (
                   <CardContent className="flex flex-col gap-3">
+                    {doc ? (
+                      <TextNotes document={doc} fileUrl={resumeFileUrl(jobId, c.candidateId)} />
+                    ) : null}
                     {c.criteria.map((s) => (
                       <div
                         key={s.id}
@@ -496,52 +482,25 @@ export default function RunPage() {
             >
               <CardHeader>
                 <CardTitle className="text-base" style={{ color: "var(--hl-cream)" }}>
-                  {docName ? `Extracted text — ${docName}` : "Extracted text"}
+                  {doc && docName ? `Extracted text — ${docName}` : "Extracted text"}
                 </CardTitle>
                 <p className="text-xs leading-5" style={{ color: "var(--color-fg-muted)" }}>
-                  The AI reads exactly this extracted text — your original file is never altered.
-                  Highlighted passages are the evidence behind the scores; click one to jump here.
+                  <TextSource document={doc} /> Highlighted passages are the evidence behind the
+                  scores; click one to jump here.
                 </p>
               </CardHeader>
               <CardContent>
-                {docText === null ? (
+                {doc === null ? (
                   <p className="text-sm" style={{ color: "var(--color-fg-muted)" }}>
                     Loading resume…
                   </p>
                 ) : (
-                  <pre
-                    role="region"
-                    className="max-h-[70vh] overflow-auto whitespace-pre-wrap rounded-xl p-3 font-mono text-xs leading-5"
-                    style={{ background: "var(--hl-ink-2)", color: "var(--color-fg)" }}
-                    // biome-ignore lint/a11y/noNoninteractiveTabindex: WCAG scrollable regions must be keyboard-focusable (axe-verified)
-                    tabIndex={0}
-                    aria-label="Extracted resume text, scrollable"
-                  >
-                    {segments.map((p, i) =>
-                      p.span ? (
-                        <mark
-                          key={i}
-                          id={`ev-${p.span.start}-${p.span.end}`}
-                          style={{
-                            background:
-                              focus === `ev-${p.span.start}-${p.span.end}`
-                                ? "var(--hl-accent)"
-                                : "color-mix(in oklab, var(--hl-accent) 24%, transparent)",
-                            color:
-                              focus === `ev-${p.span.start}-${p.span.end}`
-                                ? "var(--hl-ink)"
-                                : "inherit",
-                            borderRadius: 3,
-                            transition: "background 0.25s var(--ease-spring, ease)",
-                          }}
-                        >
-                          {p.text}
-                        </mark>
-                      ) : (
-                        <span key={i}>{p.text}</span>
-                      ),
-                    )}
-                  </pre>
+                  <ResumeText
+                    document={doc}
+                    evidence={allSpans}
+                    focus={focus}
+                    className="max-h-[70vh]"
+                  />
                 )}
               </CardContent>
             </Card>
