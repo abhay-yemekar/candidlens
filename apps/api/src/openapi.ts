@@ -448,6 +448,8 @@ export const openApiDocument = {
       get: {
         tags: ["Candidates"],
         summary: "Candidate detail: documents, runs, decision history.",
+        description:
+          "Each document has its extracted text (`rawText`) and what to know about it. `hiddenText` lists the parts a reader of the file can't see, as `spans` of `start`, `end` and `reason` (`color`, `tiny`, `not_shown` or `characters`); they are left out of what the model reads. `complete` is false when some of the file could not be checked, and `hiddenText` is null until a resume from before this check is scored again. `instructionLines` lists visible lines that read like instructions to the model. With `blind=1`, identity cues are masked without moving any position.",
         parameters: [
           { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
           {

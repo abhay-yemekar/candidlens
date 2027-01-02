@@ -10,6 +10,8 @@
  * is on) use the exact same masking.
  */
 
+import { replaceRanges } from "./replace.js";
+
 // Bounded to email's own limits (local part ≤ 64, domain ≤ 253, TLD ≤ 63)
 // so matching stays linear: unbounded `+` let a long run such as "%%%…"
 // start a full scan at every character, quadratic in the text length.
@@ -32,17 +34,6 @@ function nameLine(text: string): { start: number; end: number } | null {
   return null;
 }
 
-function maskRanges(text: string, ranges: Array<{ start: number; end: number }>): string {
-  if (ranges.length === 0) return text;
-  const chars = [...text];
-  for (const r of ranges) {
-    for (let i = Math.max(0, r.start); i < Math.min(r.end, chars.length); i += 1) {
-      if (chars[i] !== "\n" && chars[i] !== "\r") chars[i] = "■";
-    }
-  }
-  return chars.join("");
-}
-
 function matchRanges(text: string, re: RegExp): Array<{ start: number; end: number }> {
   const out: Array<{ start: number; end: number }> = [];
   for (const m of text.matchAll(re)) {
@@ -52,6 +43,23 @@ function matchRanges(text: string, re: RegExp): Array<{ start: number; end: numb
   return out;
 }
 
+/** Emails, phone numbers and links. */
+function contactRanges(text: string): Array<{ start: number; end: number }> {
+  const ranges = [...matchRanges(text, EMAIL_RE), ...matchRanges(text, URL_RE)];
+  // Phones after emails so an email's local part isn't double-consumed as
+  // a phone number by the looser pattern.
+  for (const range of matchRanges(text, PHONE_RE)) {
+    const digits = text.slice(range.start, range.end).replace(/\D/g, "");
+    if (digits.length >= 7 && digits.length <= 15) ranges.push(range);
+  }
+  return ranges;
+}
+
+/** Mask contact details only: for a part of a document, without its name. */
+export function maskContacts(text: string): string {
+  return replaceRanges(text, contactRanges(text), "■");
+}
+
 /**
  * Produce the blind-review view of a document: emails, phone numbers,
  * URLs, and the leading name line replaced by `■` blocks of identical
@@ -59,21 +67,6 @@ function matchRanges(text: string, re: RegExp): Array<{ start: number; end: numb
  * the unmasked text remain exactly aligned.
  */
 export function blindView(text: string): string {
-  const ranges: Array<{ start: number; end: number }> = [
-    ...matchRanges(text, EMAIL_RE),
-    ...matchRanges(text, URL_RE),
-  ];
-  // Phones after emails so an email's local part isn't double-consumed as
-  // a phone number by the looser pattern.
-  for (const m of text.matchAll(PHONE_RE)) {
-    if (m.index !== undefined) {
-      const digits = m[0].replace(/\D/g, "");
-      if (digits.length >= 7 && digits.length <= 15) {
-        ranges.push({ start: m.index, end: m.index + m[0].length });
-      }
-    }
-  }
   const name = nameLine(text);
-  if (name) ranges.push(name);
-  return maskRanges(text, ranges);
+  return replaceRanges(text, name ? [...contactRanges(text), name] : contactRanges(text), "■");
 }

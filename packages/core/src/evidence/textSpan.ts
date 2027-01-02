@@ -21,6 +21,44 @@ function fold(text: string): string {
     .replace(/[\u201C\u201D\u201F]/g, '"');
 }
 
+/** Letters and digits of scripts that put spaces between words. */
+const WORD_CHAR = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{N}]/u;
+
+/**
+ * A quote shorter than this must be whole words of the resume: "Java" is
+ * not in "JavaScript", and "e" is in everything. A longer one may run into
+ * its neighbours, as words do in some PDFs.
+ */
+const MIN_PARTIAL_CHARS = 8;
+
+/** Where `quote` is in `text`: as whole words if it can be; -1 if nowhere. */
+function indexOfQuote(text: string, quote: string): number {
+  const joins = (a: string | undefined, b: string | undefined) =>
+    WORD_CHAR.test(a ?? "") && WORD_CHAR.test(b ?? "");
+  const first = text.indexOf(quote);
+  for (let at = first; at !== -1; at = text.indexOf(quote, at + 1)) {
+    const end = at + quote.length;
+    if (!joins(text[at - 1], quote[0]) && !joins(quote.at(-1), text[end])) return at;
+  }
+  return quote.length >= MIN_PARTIAL_CHARS ? first : -1;
+}
+
+/** Words that say nothing about a candidate on their own. */
+const FILLER = new Set(
+  "a an and are as at be by for from has have i in is it its my of on or our that the this to was we were will with you your".split(
+    " ",
+  ),
+);
+
+/** True when a quote has at least one word that can support a score. */
+function saysSomething(quote: string): boolean {
+  const words = quote.toLowerCase().match(/[\p{L}\p{M}\p{N}+#]+/gu) ?? [];
+  return words.some(
+    (word) =>
+      /\p{L}/u.test(word) && (!WORD_CHAR.test(word) || (word.length > 1 && !FILLER.has(word))),
+  );
+}
+
 /** Locate a quoted span in document text; whitespace- and dash-tolerant. */
 export function locateEvidenceSpan(documentText: string, rawQuote: string): TextSpan | null {
   const quote = fold(rawQuote);
@@ -28,7 +66,7 @@ export function locateEvidenceSpan(documentText: string, rawQuote: string): Text
   if (q.length === 0) return null;
 
   const folded = fold(documentText);
-  const exact = folded.indexOf(quote);
+  const exact = indexOfQuote(folded, quote);
   if (exact !== -1) {
     return {
       startOffset: exact,
@@ -39,7 +77,7 @@ export function locateEvidenceSpan(documentText: string, rawQuote: string): Text
 
   // Fallback: match on whitespace-collapsed text, then map offsets back.
   const doc = collapse(folded);
-  const hit = doc.indexOf(q);
+  const hit = indexOfQuote(doc, q);
   if (hit === -1) return null;
 
   // Prefix of the collapsed doc up to the hit tells us how much
@@ -128,9 +166,10 @@ function locatePiece(documentText: string, piece: string): TextSpan | null {
  * locateEvidenceSpan). Pieces that follow each other in the resume with
  * only whitespace between them become one span. If any piece is missing
  * the whole quote is rejected (null), so a quote that is not really in
- * the resume is still withheld.
+ * the resume is still withheld. So is one that says nothing, such as "in".
  */
 export function locateEvidenceSpans(documentText: string, rawQuote: string): TextSpan[] | null {
+  if (!saysSomething(rawQuote)) return null;
   const whole = locateEvidenceSpan(documentText, rawQuote);
   if (whole) return [whole];
 

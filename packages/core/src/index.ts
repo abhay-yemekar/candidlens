@@ -25,6 +25,7 @@ export {
 } from "./doctor/index.js";
 export { locateEvidenceSpan, locateEvidenceSpans, type TextSpan } from "./evidence/textSpan.js";
 export {
+  documentText,
   type ExtractedDocument,
   type ExtractedKind,
   ExtractionError,
@@ -32,11 +33,18 @@ export {
   extractDocx,
   extractPdf,
   extractTextFile,
+  HIDDEN_TEXT_CHECK_VERSION,
+  type HiddenText,
+  type HiddenTextCheck,
+  type HiddenTextReason,
+  hiddenTextCheck,
   isSupportedExtension,
   type LayoutHints,
   MAX_DOCUMENT_BYTES,
   SUPPORTED_EXTENSIONS,
   sniffKind,
+  storedHiddenText,
+  visibleText,
 } from "./extract/index.js";
 export {
   buildInterviewKit,
@@ -69,7 +77,7 @@ export {
   type StructuredResult,
   setTransientRetryDelayForTests,
 } from "./llm/index.js";
-export { blindView } from "./mask/index.js";
+export { blindView, maskContacts } from "./mask/index.js";
 export {
   type AiContentReport,
   type AiContentSignal,
@@ -114,6 +122,7 @@ export {
   type ScoreRunResult,
   scoreResume,
 } from "./score/engine.js";
+export { findInstructionLines, type InstructionLine } from "./score/instructions.js";
 export { percentileRank, poolMean } from "./score/pool.js";
 export { type CriterionScore, weightedOverall } from "./score/weighting.js";
 export {

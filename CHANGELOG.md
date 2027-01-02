@@ -21,9 +21,19 @@ documented here. Format follows
 - The Resume Doctor shows candidates their progress: the scores of their
   last 20 checks, with the change since the first. The history stays in
   the browser, holds nothing from the resume, and can be cleared (#140).
+- Recruiters see when a resume has text that a reader can't see, such as
+  white text on a white page, and what it says. The same goes for a visible
+  line that reads like an instruction to the AI. Both are marked in the
+  text on the candidate and results pages; no score is lowered for it
+  (#273).
 
 ### Fixed
 
+- A PDF whose font gives some letters no text, as with Hindi printed from
+  Chrome, could not be uploaded. Such a letter now shows as "�" (#273).
+- Blind review masked the wrong place in a resume with emoji: the first
+  letters of an email address stayed readable, one for each emoji before
+  it (#273).
 - With Docker Compose, where the API has its own address, share, report and
   self-report links did not open: those pages asked the web server for the
   data. They ask the API now (#260).
@@ -58,6 +68,15 @@ documented here. Format follows
 
 ### Security
 
+- Text a reader can't see no longer reaches the model, the profile's skills
+  or the search index. That covers white, tiny, transparent and undrawn
+  text in a PDF, hidden, tiny and white text in a Word file, and Unicode
+  characters no font draws. Resumes you already have are checked the next
+  time you score them, **so a new score can differ from an old one**
+  (#273).
+- A resume can't close the marks around it in the prompt, and a quote that
+  is a part of a word ("e") or says nothing ("in") no longer counts as
+  evidence for a score (#273).
 - The Resume Doctor saved a score to the active organization's history
   even on the candidate side, where people check their own resume, and
   every member could read it through the API. Candidate-side checks are no

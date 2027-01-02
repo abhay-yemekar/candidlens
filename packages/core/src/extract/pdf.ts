@@ -1,7 +1,9 @@
 import { extractText, getDocumentProxy } from "unpdf";
+import { findHiddenPdfText, type PdfLayers, type PdfPage } from "./pdf-hidden.js";
 import {
   type ExtractedDocument,
   ExtractionError,
+  type HiddenText,
   type LayoutHints,
   SCAN_CHARS_PER_PAGE_THRESHOLD,
 } from "./types.js";
@@ -20,10 +22,18 @@ export async function extractPdf(data: Uint8Array): Promise<ExtractedDocument> {
   }
 
   let pages: string[];
+  const hiddenText: ExtractedDocument["hiddenText"] = [];
+  let hiddenTextChecked = true;
   try {
     const pdf = await getDocumentProxy(new Uint8Array(data));
     const result = await extractText(pdf, { mergePages: false });
     pages = result.text.map((page) => page.trim());
+    for (const [page, text] of pages.entries()) {
+      if (text.length === 0) continue;
+      const hidden = await hiddenOnPage(pdf, page, text);
+      if (hidden === null) hiddenTextChecked = false;
+      else hiddenText.push(...hidden.map((span) => ({ ...span, page })));
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (/password|encrypted/i.test(message)) {
@@ -57,5 +67,24 @@ export async function extractPdf(data: Uint8Array): Promise<ExtractedDocument> {
     pages,
     layoutHints,
     needsOcr: lowTextDensity,
+    hiddenText,
+    hiddenTextChecked,
   };
+}
+
+/** A page this check fails on is still a page that can be read and scored. */
+async function hiddenOnPage(
+  pdf: Awaited<ReturnType<typeof getDocumentProxy>>,
+  index: number,
+  text: string,
+): Promise<HiddenText[] | null> {
+  try {
+    const page = await pdf.getPage(index + 1);
+    const layers = (await pdf.getOptionalContentConfig()) as unknown as PdfLayers;
+    const hidden = await findHiddenPdfText(page as unknown as PdfPage, text, layers);
+    page.cleanup();
+    return hidden;
+  } catch {
+    return null;
+  }
 }

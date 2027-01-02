@@ -38,5 +38,9 @@ export async function extractTextFile(
       emptyPageIndices: [],
     },
     needsOcr: false,
+    // Everything in a text file shows; characters no font draws are found
+    // in every format (documentText).
+    hiddenText: [],
+    hiddenTextChecked: true,
   };
 }

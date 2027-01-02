@@ -4,9 +4,17 @@ import { extractTextFile } from "./text.js";
 import { type ExtractedDocument, type ExtractedKind, ExtractionError } from "./types.js";
 
 export { extractDocx } from "./docx.js";
+export { documentText, HIDDEN_TEXT_CHECK_VERSION, visibleText } from "./hidden.js";
 export { extractPdf } from "./pdf.js";
+export { type HiddenTextCheck, hiddenTextCheck, storedHiddenText } from "./stored.js";
 export { extractTextFile } from "./text.js";
-export type { ExtractedDocument, ExtractedKind, LayoutHints } from "./types.js";
+export type {
+  ExtractedDocument,
+  ExtractedKind,
+  HiddenText,
+  HiddenTextReason,
+  LayoutHints,
+} from "./types.js";
 export {
   ExtractionError,
   extractedDocumentSchema,

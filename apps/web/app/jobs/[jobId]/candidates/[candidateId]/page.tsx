@@ -6,7 +6,8 @@ import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { NoticeBanner } from "@/components/notice-banner";
-import { getCandidate, type Stage } from "@/lib/api";
+import { ResumeText, TextNotes, TextSource } from "@/components/resume-text";
+import { type CandidateDocument, getCandidate, resumeFileUrl, type Stage } from "@/lib/api";
 import { candidateLabel, cap } from "@/lib/format";
 
 import { AiContentCard } from "./ai-content-card";
@@ -27,7 +28,8 @@ export default function CandidatePage() {
   const search = useSearchParams();
   const blind = search.get("blind") === "1";
 
-  const [rawText, setRawText] = useState<string | null>(null);
+  /** Undefined while loading; null when the candidate has no document. */
+  const [doc, setDoc] = useState<CandidateDocument | null | undefined>(undefined);
   const [name, setName] = useState<string | null>(null);
   const [decisions, setDecisions] = useState<DecisionRow[]>([]);
   const [atsFormat, setAtsFormat] = useState<
@@ -48,7 +50,7 @@ export default function CandidatePage() {
         // `blind` is forwarded to the API, which masks server-side so the
         // unmasked text never reaches the browser.
         const res = await getCandidate(params.jobId, params.candidateId, { blind });
-        setRawText(res.documents[0]?.rawText ?? "");
+        setDoc(res.documents[0] ?? null);
         setName(candidateLabel(res.candidate.id, res.candidate.sourceFileKey ?? null));
         setDecisions(res.decisions);
         setAtsFormat(res.documents[0]?.layoutMeta?.atsFormat ?? null);
@@ -82,25 +84,22 @@ export default function CandidatePage() {
               Extracted text {blind ? "— identity masked" : ""}
             </CardTitle>
             <p className="text-xs leading-5" style={{ color: "var(--color-fg-muted)" }}>
-              The AI reads exactly this extracted text — your original file is never altered.
+              <TextSource document={doc ?? null} />
             </p>
           </CardHeader>
-          <CardContent>
-            {rawText === null ? (
+          <CardContent className="flex flex-col gap-3">
+            {!doc ? (
               <p className="text-sm" style={{ color: "var(--color-fg-muted)" }}>
-                Loading…
+                {doc === undefined ? "Loading…" : "No text stored for this candidate."}
               </p>
             ) : (
-              <pre
-                className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-xl p-3 font-mono text-xs leading-5"
-                style={{ background: "var(--hl-ink-2)", color: "var(--color-fg)" }}
-                role="region"
-                aria-label="Extracted resume text, scrollable"
-                // biome-ignore lint/a11y/noNoninteractiveTabindex: WCAG scrollable regions must be keyboard-focusable (axe-verified)
-                tabIndex={0}
-              >
-                {rawText}
-              </pre>
+              <>
+                <TextNotes
+                  document={doc}
+                  fileUrl={blind ? undefined : resumeFileUrl(params.jobId, params.candidateId)}
+                />
+                <ResumeText document={doc} className="max-h-[60vh]" />
+              </>
             )}
           </CardContent>
         </Card>

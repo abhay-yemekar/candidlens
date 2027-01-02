@@ -1,1 +1,1 @@
-export { blindView } from "./blind.js";
+export { blindView, maskContacts } from "./blind.js";

@@ -186,6 +186,26 @@ describe("locateEvidenceSpans", () => {
     expect(locateEvidenceSpans(JORDAN, `${LED} ${LED}`)?.map((s) => s.quotedText)).toEqual([LED]);
   });
 
+  it("needs whole words from a short quote", () => {
+    const doc = "Django and JavaScript at Mango, then Go and Java.";
+    expect(locateEvidenceSpans(doc, "Go")?.[0]?.startOffset).toBe(doc.indexOf("Go and"));
+    expect(locateEvidenceSpans(doc, "Java")?.[0]?.startOffset).toBe(doc.indexOf("Java."));
+    expect(locateEvidenceSpans(doc, "script")).toBeNull();
+    expect(locateEvidenceSpans("Kubernetes", "e")).toBeNull();
+    // Some PDFs lose the space between two words.
+    expect(locateEvidenceSpans("KubernetesDocker", "Kubernetes")).toHaveLength(1);
+  });
+
+  it("needs a word that says something", () => {
+    const doc = "Worked in the team - 12 people - on C++, C# and 数据库 as a lead";
+    for (const quote of ["in", "in the", "-", "12", "a", "on"]) {
+      expect(locateEvidenceSpans(doc, quote)).toBeNull();
+    }
+    for (const quote of ["C++", "C#", "数据库", "12 people", "lead"]) {
+      expect(locateEvidenceSpans(doc, quote)).toHaveLength(1);
+    }
+  });
+
   it("returns null for an empty or punctuation-only quote", () => {
     expect(locateEvidenceSpans(JORDAN, "")).toBeNull();
     expect(locateEvidenceSpans(JORDAN, " \n ")).toBeNull();

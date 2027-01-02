@@ -17,7 +17,13 @@
  * queue, so Ask answers and search results can't leak identities.
  */
 
-import { matchesByMeaning, rankByKeywords, synthesizeAnswer } from "@candidlens/core";
+import {
+  matchesByMeaning,
+  rankByKeywords,
+  storedHiddenText,
+  synthesizeAnswer,
+  visibleText,
+} from "@candidlens/core";
 import type { Database } from "@candidlens/db";
 import { candidates, chunks, documents } from "@candidlens/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -324,7 +330,11 @@ export function searchRoutes(): Hono<AppEnv> {
     }
 
     const docs = await db
-      .select({ documentId: documents.id, rawText: documents.rawText })
+      .select({
+        documentId: documents.id,
+        rawText: documents.rawText,
+        layoutMeta: documents.layoutMeta,
+      })
       .from(documents)
       .innerJoin(candidates, eq(documents.candidateId, candidates.id))
       .where(eq(candidates.jobId, job.id));
@@ -333,7 +343,8 @@ export function searchRoutes(): Hono<AppEnv> {
     let lastFailure: string | null = null;
     for (const d of docs) {
       try {
-        await indexer.indexDocument(d.documentId, d.rawText);
+        const hidden = storedHiddenText(d.layoutMeta)?.spans ?? [];
+        await indexer.indexDocument(d.documentId, visibleText(d.rawText, hidden));
         indexed += 1;
       } catch (err) {
         // Keep going — partial indexing is fine; keyword fallback covers gaps.

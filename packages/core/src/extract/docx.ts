@@ -1,4 +1,6 @@
 import mammoth from "mammoth";
+import { markHiddenText, unmark } from "./docx-hidden.js";
+import { tidyHiddenText } from "./hidden.js";
 import { type ExtractedDocument, ExtractionError } from "./types.js";
 
 /**
@@ -14,16 +16,18 @@ export async function extractDocx(data: Uint8Array): Promise<ExtractedDocument> 
     throw new ExtractionError("EMPTY_FILE", "DOCX buffer is empty");
   }
 
-  let html: string;
-  try {
-    const result = await mammoth.convertToHtml({ buffer: Buffer.from(data) });
-    html = result.value;
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    throw new ExtractionError("PARSE_FAILED", `DOCX parsing failed: ${message}`, err);
+  const marked = await convertMarked(data);
+  let html = marked;
+  if (html === null) {
+    try {
+      html = await convert(data);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new ExtractionError("PARSE_FAILED", `DOCX parsing failed: ${message}`, err);
+    }
   }
 
-  const text = htmlToText(html);
+  const { text, hiddenText } = trimmed(unmark(htmlToText(html)));
   const charCount = text.length;
   if (charCount === 0) {
     throw new ExtractionError("PARSE_FAILED", "DOCX conversion produced no text");
@@ -40,6 +44,39 @@ export async function extractDocx(data: Uint8Array): Promise<ExtractedDocument> 
       emptyPageIndices: [],
     },
     needsOcr: false,
+    hiddenText: tidyHiddenText(text, hiddenText).map((span) => ({ ...span, page: 0 })),
+    hiddenTextChecked: marked !== null,
+  };
+}
+
+/** Pictures are dropped here: only the text is kept, and they can be large. */
+async function convert(data: Uint8Array): Promise<string> {
+  const result = await mammoth.convertToHtml(
+    { buffer: Buffer.from(data) },
+    { convertImage: mammoth.images.imgElement(async () => ({ src: "" })) },
+  );
+  return result.value;
+}
+
+/** The file with its hidden text marked; null when that can't be done. */
+async function convertMarked(data: Uint8Array): Promise<string | null> {
+  try {
+    const marked = markHiddenText(data);
+    return marked === null ? null : await convert(marked);
+  } catch {
+    return null;
+  }
+}
+
+function trimmed({ text, hiddenText }: ReturnType<typeof unmark>): ReturnType<typeof unmark> {
+  const result = text.trim();
+  const lead = text.length - text.trimStart().length;
+  const place = (at: number) => Math.min(Math.max(at - lead, 0), result.length);
+  return {
+    text: result,
+    hiddenText: hiddenText
+      .map((span) => ({ ...span, start: place(span.start), end: place(span.end) }))
+      .filter((span) => span.end > span.start),
   };
 }
 
@@ -81,8 +118,5 @@ function htmlToText(html: string): string {
       i++;
     }
   }
-  return out
-    .join("")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return out.join("").replace(/\n{3,}/g, "\n\n");
 }

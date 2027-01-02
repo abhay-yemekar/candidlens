@@ -29,6 +29,15 @@ describe("blindView", () => {
     expect(masked).toContain("Reach me at ");
   });
 
+  // Each emoji is two UTF-16 units. Counting them as one moved the mask
+  // left behind the address and showed its first letters.
+  it("masks the right place after emoji", () => {
+    const text = "Experience 🚀🚀🚀\nReach me at priya@example.com today";
+    const masked = blindView(text);
+    expect(masked).toHaveLength(text.length);
+    expect(masked).toContain(`Reach me at ${"■".repeat("priya@example.com".length)} today`);
+  });
+
   // Regression for CodeQL js/polynomial-redos (#152): the unbounded pattern
   // took ~0.9 s on 40,000 "%" and ~5.5 s on an "@" followed by 100,000
   // characters of "a.", growing with the square of the length.

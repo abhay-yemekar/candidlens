@@ -9,10 +9,14 @@
 import {
   type Candidate,
   checkFormat,
+  documentText,
   extractDocument,
+  hiddenTextCheck,
   MAX_DOCUMENT_BYTES,
+  ParseError,
   parseCandidate,
   textHash,
+  visibleText,
 } from "@candidlens/core";
 import type { Database } from "@candidlens/db";
 import { candidates, documents } from "@candidlens/db";
@@ -33,6 +37,19 @@ const MIME_BY_KIND: Record<string, string> = {
   md: "text/markdown",
 };
 
+/**
+ * The profile from the text a reader sees. A file that shows next to
+ * nothing is still kept: the recruiter is told, and decides.
+ */
+function parseShown(shown: string, rawText: string): Candidate {
+  try {
+    return parseCandidate(shown);
+  } catch (err) {
+    if (!(err instanceof ParseError) || shown === rawText) throw err;
+    return parseCandidate(rawText);
+  }
+}
+
 export async function ingestBytes(
   db: Database,
   input: { jobId: string; filename: string; bytes: Uint8Array },
@@ -47,7 +64,7 @@ export async function ingestBytes(
   }
 
   const extracted = await extractDocument(input.bytes, input.filename);
-  const rawText = extracted.pages.join("\n\n");
+  const { text: rawText, hiddenText } = documentText(extracted);
   if (extracted.needsOcr || rawText.trim().length === 0) {
     throw new ApiInputError(
       "unreadable_document",
@@ -56,7 +73,11 @@ export async function ingestBytes(
     );
   }
 
-  const parsed: Candidate = parseCandidate(rawText);
+  // Skills and search come from what a reader sees: a list of keywords in
+  // white must not add skills. The stored text keeps everything, so the
+  // recruiter can see what was hidden.
+  const shown = visibleText(rawText, hiddenText);
+  const parsed = parseShown(shown, rawText);
   // Dedupe key: SHA-256 of the extracted text, unique per job.
   const textSha = textHash(rawText);
 
@@ -106,6 +127,7 @@ export async function ingestBytes(
         charCount: extracted.charCount,
         lowTextDensity: extracted.layoutHints.lowTextDensity,
         atsFormat,
+        hiddenText: hiddenTextCheck(hiddenText, extracted.hiddenTextChecked),
       },
     })
     .returning({ id: documents.id });
@@ -116,7 +138,7 @@ export async function ingestBytes(
   // an outage must never fail an upload.
   if (indexer) {
     try {
-      await indexer.indexDocument(document.id, rawText);
+      await indexer.indexDocument(document.id, shown);
     } catch (err) {
       // Search falls back to keyword mode for this document. Log the reason:
       // a swallowed failure hid a retired embedding model for months.
