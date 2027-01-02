@@ -68,6 +68,14 @@ documented here. Format follows
 
 ### Security
 
+- Blind review still sent the candidate's identity to the browser. The page
+  did not show it, but the API's answer held the parsed profile with name,
+  email, phone, location, website and profile links. That is gone. In blind
+  mode, quotes, reasons and decision notes no longer name the person either,
+  and search and Ask read the masked resume, so looking for someone's name
+  or email doesn't show which candidate they are. `blind=true`, which the
+  API reference lists next to `blind=1`, masked nothing and now does the
+  same (#275).
 - Text a reader can't see no longer reaches the model, the profile's skills
   or the search index. That covers white, tiny, transparent and undrawn
   text in a PDF, hidden, tiny and white text in a Word file, and Unicode

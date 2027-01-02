@@ -1,7 +1,5 @@
 import {
   findInstructionLines,
-  type HiddenText,
-  maskContacts,
   skillGraph,
   skillsInText,
   storedHiddenText,
@@ -10,27 +8,9 @@ import {
 import { candidates, decisions, documents } from "@candidlens/db";
 import { and, count, desc, eq, ilike, or } from "drizzle-orm";
 import { Hono } from "hono";
-import { blindView } from "../blind.js";
+import { blindDocument, blindNote, blindProfile, isBlind } from "../blind.js";
 import type { AppEnv } from "../types.js";
 import { loadOrgJob } from "./jobs.js";
-
-/**
- * The blind view of a document that may have hidden text. The name is the
- * first line a reader sees, so it is looked for in the visible text: a
- * hidden line above it must not be masked in its place. The hidden parts
- * stay readable, without contact details.
- */
-function blindDocument(rawText: string, shown: string, hidden: readonly HiddenText[]): string {
-  const masked = blindView(shown);
-  const parts: string[] = [];
-  let at = 0;
-  for (const { start, end } of hidden) {
-    parts.push(masked.slice(at, start), maskContacts(rawText.slice(start, end)));
-    at = end;
-  }
-  parts.push(masked.slice(at));
-  return parts.join("");
-}
 
 /** Candidate read routes, mounted at /api/jobs/:jobId/candidates. */
 export function candidateReadRoutes(): Hono<AppEnv> {
@@ -52,7 +32,7 @@ export function candidateReadRoutes(): Hono<AppEnv> {
     const pageSize = Math.min(100, Math.max(1, Number(c.req.query("pageSize") ?? 25) || 25));
     // Blind mode never filters by identity: matching rows would confirm a
     // candidate with that name/email exists, which is itself a leak.
-    const blind = c.req.query("blind") === "1";
+    const blind = isBlind(c);
     const q = blind ? "" : (c.req.query("q") ?? "").trim().slice(0, 200);
 
     const filters = [eq(candidates.jobId, job.id)];
@@ -127,7 +107,7 @@ export function candidateReadRoutes(): Hono<AppEnv> {
     // preserves character length so evidence spans stay aligned. Contact
     // info and the uploaded-filename label are withheld with the rest —
     // contact details are the strongest identity cue a resume has.
-    const blind = c.req.query("blind") === "1";
+    const blind = isBlind(c);
     // What a recruiter should know about the text itself: parts a reader
     // can't see, and lines that read like orders to the model. Positions
     // in rawText; blind masking doesn't move them.
@@ -136,13 +116,20 @@ export function candidateReadRoutes(): Hono<AppEnv> {
       const shown = visibleText(d.rawText, hiddenText?.spans ?? []);
       return {
         ...d,
-        rawText: blind ? blindDocument(d.rawText, shown, hiddenText?.spans ?? []) : d.rawText,
+        rawText: blind ? blindDocument(d.rawText, hiddenText?.spans ?? []) : d.rawText,
         hiddenText,
         instructionLines: findInstructionLines(shown),
       };
     });
     const candidateOut = blind
-      ? { ...candidate, sourceFileKey: null, contactEmail: null, contactPhone: null }
+      ? {
+          ...candidate,
+          sourceFileKey: null,
+          contactEmail: null,
+          contactPhone: null,
+          parsed: blindProfile(candidate.parsed),
+          piiMasked: null,
+        }
       : candidate;
 
     const decisionRows = await db
@@ -150,12 +137,15 @@ export function candidateReadRoutes(): Hono<AppEnv> {
       .from(decisions)
       .where(eq(decisions.candidateId, candidate.id))
       .orderBy(desc(decisions.decidedAt));
+    const name = typeof candidate.parsed?.["name"] === "string" ? candidate.parsed["name"] : null;
 
     return c.json({
       ok: true,
       candidate: candidateOut,
       documents: noted,
-      decisions: decisionRows,
+      decisions: blind
+        ? decisionRows.map((d) => ({ ...d, reason: blindNote(d.reason, name) }))
+        : decisionRows,
     });
   });
 
@@ -170,7 +160,7 @@ export function candidateReadRoutes(): Hono<AppEnv> {
     const auth = c.get("auth");
     const job = await loadOrgJob(db, c.req.param("jobId"), auth.orgId);
     if (!job) return c.json({ ok: false, error: "not_found" }, 404);
-    if (c.req.query("blind") === "1") {
+    if (isBlind(c)) {
       return c.json({ ok: false, error: "blind_review_active" }, 404);
     }
 
@@ -239,9 +229,9 @@ export function candidateReadRoutes(): Hono<AppEnv> {
       .slice(0, 40);
     const target = explicit.length > 0 ? explicit : skillsInText(job.description);
 
-    // Blind mode only skips contact fields — skills come from parsed resume
-    // content, which blind review already shows.
-    const parsed = candidate.parsed ?? {};
+    // Blind review shows skills too, without a contact detail the parser
+    // took for one.
+    const parsed = (isBlind(c) ? blindProfile(candidate.parsed) : candidate.parsed) ?? {};
     const resumeSkills = Array.isArray(parsed["skills"]) ? parsed["skills"].map(String) : [];
     const graph = skillGraph(resumeSkills, target);
 

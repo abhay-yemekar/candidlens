@@ -5,6 +5,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { ROLE_MIN, requireAuth } from "../auth.js";
+import { blindNote, candidateName, isBlind } from "../blind.js";
 import { readJson } from "../http.js";
 import { labelFromFileKey } from "../labels.js";
 import type { AppEnv } from "../types.js";
@@ -167,7 +168,7 @@ export function reviewRoutes(): Hono<AppEnv> {
 
     // Uploaded-filename labels ("jane_doe.pdf"), fetched once for the job.
     // Withheld when blind review is requested — the label is an identity cue.
-    const blind = c.req.query("blind") === "1";
+    const blind = isBlind(c);
     const fileKeys = new Map<string, string>();
     if (!blind) {
       const candidateRows = await db
@@ -231,6 +232,7 @@ export function reviewRoutes(): Hono<AppEnv> {
         stage: decisions.stage,
         reason: decisions.reason,
         decidedAt: decisions.decidedAt,
+        name: candidateName,
       })
       .from(decisions)
       .innerJoin(candidates, eq(candidates.id, decisions.candidateId))
@@ -248,7 +250,11 @@ export function reviewRoutes(): Hono<AppEnv> {
       label: fileKeys.get(r.candidateId) ?? null,
     }));
 
-    return c.json({ ok: true, review, decisionHistory: decisionRows });
+    const decisionHistory = decisionRows.map(({ name, ...d }) => ({
+      ...d,
+      reason: blind ? blindNote(d.reason, name) : d.reason,
+    }));
+    return c.json({ ok: true, review, decisionHistory });
   });
 
   return routes;

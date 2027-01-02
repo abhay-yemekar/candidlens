@@ -40,6 +40,7 @@ import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { ROLE_MIN, requireAuth } from "../auth.js";
+import { blindProfile, isBlind } from "../blind.js";
 import { ingestBytes } from "../ingest.js";
 import { labelFromFileKey } from "../labels.js";
 import type { AppEnv } from "../types.js";
@@ -69,7 +70,7 @@ export function talentPoolRoutes(): Hono<AppEnv> {
 
     const pageSize = Math.min(100, Math.max(1, Number(c.req.query("pageSize") ?? 25) || 25));
     const page = Math.max(1, Number(c.req.query("page") ?? 1) || 1);
-    const blind = c.req.query("blind") === "1";
+    const blind = isBlind(c);
     const q = blind ? "" : (c.req.query("q") ?? "").trim().slice(0, 200);
     const stageParam = (c.req.query("stage") ?? "").trim();
     const stage = (STAGE_ORDER as readonly string[]).includes(stageParam) ? stageParam : null;
@@ -147,9 +148,8 @@ export function talentPoolRoutes(): Hono<AppEnv> {
     const skillsByCandidate = new Map<string, string[]>();
     const textByCandidate = new Map<string, string>();
     for (const d of docRows) {
-      const parsedSkills = Array.isArray(d.parsed?.["skills"])
-        ? d.parsed["skills"].map(String)
-        : [];
+      const profile = blind ? blindProfile(d.parsed) : d.parsed;
+      const parsedSkills = Array.isArray(profile?.["skills"]) ? profile["skills"].map(String) : [];
       const existing = skillsByCandidate.get(d.candidateId) ?? [];
       skillsByCandidate.set(d.candidateId, [...new Set([...existing, ...parsedSkills])]);
       textByCandidate.set(

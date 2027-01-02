@@ -29,6 +29,15 @@ const errorResponse = {
   },
 } as const;
 
+/** Blind review, on every route that reads a candidate. */
+const blindParam = (description: string) => ({
+  name: "blind",
+  in: "query",
+  required: false,
+  schema: { type: "string", enum: ["1", "true"] },
+  description,
+});
+
 const job = {
   type: "object",
   properties: {
@@ -361,14 +370,9 @@ export const openApiDocument = {
         summary: "Candidate list with latest scores (read model).",
         parameters: [
           { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
-          {
-            name: "blind",
-            in: "query",
-            required: false,
-            schema: { type: "string", enum: ["1", "true"] },
-            description:
-              "Mask identity cues (name/contact/school) while keeping evidence offsets aligned.",
-          },
+          blindParam(
+            "Return file names, email and phone as null, and ignore `q`: a match would confirm that someone is here.",
+          ),
         ],
         responses: {
           200: ok({
@@ -449,7 +453,7 @@ export const openApiDocument = {
         tags: ["Candidates"],
         summary: "Candidate detail: documents, runs, decision history.",
         description:
-          "Each document has its extracted text (`rawText`) and what to know about it. `hiddenText` lists the parts a reader of the file can't see, as `spans` of `start`, `end` and `reason` (`color`, `tiny`, `not_shown` or `characters`); they are left out of what the model reads. `complete` is false when some of the file could not be checked, and `hiddenText` is null until a resume from before this check is scored again. `instructionLines` lists visible lines that read like instructions to the model. With `blind=1`, identity cues are masked without moving any position.",
+          "Each document has its extracted text (`rawText`) and what to know about it. `hiddenText` lists the parts a reader of the file can't see, as `spans` of `start`, `end` and `reason` (`color`, `tiny`, `not_shown` or `characters`); they are left out of what the model reads. `complete` is false when some of the file could not be checked, and `hiddenText` is null until a resume from before this check is scored again. `instructionLines` lists visible lines that read like instructions to the model. With `blind=1`, identity cues are masked without moving any position, and the parsed profile has no name, email, phone, location, website or profile links.",
         parameters: [
           { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
           {
@@ -458,6 +462,9 @@ export const openApiDocument = {
             required: true,
             schema: { type: "string", format: "uuid" },
           },
+          blindParam(
+            "Mask who the candidate is: in the text, the profile, and the decision reasons.",
+          ),
         ],
         responses: { 200: ok({ type: "object" }), 404: errorResponse },
       },
@@ -820,14 +827,9 @@ export const openApiDocument = {
             required: false,
             schema: { type: "integer", minimum: 1, maximum: 100 },
           },
-          {
-            name: "blind",
-            in: "query",
-            required: false,
-            schema: { type: "string", enum: ["1", "true"] },
-            description:
-              "Mask identity cues; the q filter is ignored (a match would confirm existence).",
-          },
+          blindParam(
+            "Mask identity cues; the q filter is ignored (a match would confirm existence).",
+          ),
         ],
         responses: {
           200: ok({
@@ -985,6 +987,7 @@ export const openApiDocument = {
             schema: { type: "string" },
             description: "Comma-separated target skills; defaults to skills extracted from the JD.",
           },
+          blindParam("Mask a contact detail that was read as a skill."),
         ],
         responses: { 200: ok({ type: "object" }), 404: errorResponse },
       },
@@ -1059,6 +1062,9 @@ export const openApiDocument = {
         parameters: [
           { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
           { name: "runId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          blindParam(
+            "Leave out file names, and mask the candidate's name and contact details in quotes and reasons.",
+          ),
         ],
         responses: {
           200: ok({
@@ -1111,6 +1117,9 @@ export const openApiDocument = {
         parameters: [
           { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
           { name: "q", in: "query", required: true, schema: { type: "string", minLength: 2 } },
+          blindParam(
+            "Leave out file names, and search the masked resumes, so that a name or email doesn't show whose it is.",
+          ),
         ],
         responses: {
           200: ok({
@@ -1149,6 +1158,9 @@ export const openApiDocument = {
           "LLM answer over retrieved resume chunks; citations are verified server-side against the retrieved set.",
         parameters: [
           { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          blindParam(
+            "Answer from the masked resumes, so that names and contact details don't reach the model or the answer.",
+          ),
         ],
         requestBody: jsonBody({
           type: "object",
@@ -1521,6 +1533,9 @@ export const openApiDocument = {
         summary: "Review queue: candidates with latest stage and scores, blind-masked on request.",
         parameters: [
           { name: "jobId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          blindParam(
+            "Leave out file names, and mask names and contact details in decision reasons.",
+          ),
         ],
         responses: {
           200: ok({
