@@ -12,9 +12,10 @@
  *                      enabling an embedding key, after an embedding model
  *                      change, or for resumes uploaded while it failed).
  *
- * All routes are org-scoped via loadOrgJob and honor blind review: labels
- * are masked when the caller is in blind mode, exactly like the review
- * queue, so Ask answers and search results can't leak identities.
+ * All routes are org-scoped via loadOrgJob and honor blind review. Labels
+ * are withheld, and resumes are searched and sent to the model as blind
+ * review shows them: a hit for a name would say who the candidate is, and
+ * an answer could repeat what the model read.
  */
 
 import {
@@ -30,6 +31,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { ROLE_MIN, requireAuth } from "../auth.js";
+import { blindQuery, blindSearchText, candidateName, isBlind } from "../blind.js";
 import { ApiInputError } from "../errors.js";
 import { readJson } from "../http.js";
 import { embeddingFailureReason } from "../indexing.js";
@@ -71,20 +73,11 @@ export function searchRoutes(): Hono<AppEnv> {
         400,
       );
     }
-    const blind = c.req.query("blind") === "1";
+    const blind = isBlind(c);
     const mode = c.req.query("mode") === "ask";
 
     // Corpus snapshot: every resume doc in this job.
-    const corpus = await db
-      .select({
-        candidateId: candidates.id,
-        sourceFileKey: candidates.sourceFileKey,
-        documentId: documents.id,
-        rawText: documents.rawText,
-      })
-      .from(documents)
-      .innerJoin(candidates, eq(documents.candidateId, candidates.id))
-      .where(eq(candidates.jobId, job.id));
+    const corpus = await loadCorpus(db, job.id, blind);
 
     const label = (key: string | null): string | null =>
       blind ? null : (labelFromFileKey(key) ?? null);
@@ -103,8 +96,11 @@ export function searchRoutes(): Hono<AppEnv> {
     let embeddingMeta: string | null = null;
     if (indexer && !mode) {
       try {
-        const vector = await indexer.embedQuery(q);
-        const nearest = await nearestByCandidate(db, job.id, vector);
+        const meaning = indexQuery(q, corpus, blind);
+        const nearest =
+          meaning === ""
+            ? []
+            : await nearestByCandidate(db, job.id, await indexer.embedQuery(meaning));
         semantic = matchesByMeaning(nearest)
           .slice(0, MAX_HITS)
           .map((r) => ({
@@ -175,19 +171,10 @@ export function searchRoutes(): Hono<AppEnv> {
       );
     }
     const question = parsed.data.question.trim();
-    const blind = c.req.query("blind") === "1";
+    const blind = isBlind(c);
 
     // Retrieve top chunks: semantic if possible, else best-effort keyword windows.
-    const corpus = await db
-      .select({
-        candidateId: candidates.id,
-        sourceFileKey: candidates.sourceFileKey,
-        documentId: documents.id,
-        rawText: documents.rawText,
-      })
-      .from(documents)
-      .innerJoin(candidates, eq(documents.candidateId, candidates.id))
-      .where(eq(candidates.jobId, job.id));
+    const corpus = await loadCorpus(db, job.id, blind);
     if (corpus.length === 0) {
       return c.json({ ok: true, answer: null, message: "No resumes uploaded yet.", citations: [] });
     }
@@ -205,12 +192,17 @@ export function searchRoutes(): Hono<AppEnv> {
     const indexer = c.get("indexer");
     if (indexer) {
       try {
-        const vector = await indexer.embedQuery(question, "question answering");
+        const meaning = indexQuery(question, corpus, blind);
+        const vector =
+          meaning === "" ? null : await indexer.embedQuery(meaning, "question answering");
         // The closest chunks of the resumes that match by meaning; none
         // match → keyword windows below.
-        const matched = matchesByMeaning(await nearestByCandidate(db, job.id, vector)).map(
-          (r) => r.candidateId,
-        );
+        const matched =
+          vector === null
+            ? []
+            : matchesByMeaning(await nearestByCandidate(db, job.id, vector)).map(
+                (r) => r.candidateId,
+              );
         if (matched.length > 0) {
           const distance = sql`${chunks.embedding} <=> ${JSON.stringify(vector)}::vector`;
           const rows = await db
@@ -219,6 +211,9 @@ export function searchRoutes(): Hono<AppEnv> {
               candidateId: candidates.id,
               sourceFileKey: candidates.sourceFileKey,
               text: chunks.text,
+              documentId: chunks.documentId,
+              startOffset: chunks.startOffset,
+              endOffset: chunks.endOffset,
             })
             .from(chunks)
             .innerJoin(documents, eq(chunks.documentId, documents.id))
@@ -232,7 +227,15 @@ export function searchRoutes(): Hono<AppEnv> {
             )
             .orderBy(distance)
             .limit(12);
-          pool.push(...rows);
+          // The index holds unmasked text. Masking keeps every position, so
+          // a chunk's place in the blind resume is the same.
+          const blindTexts = new Map(blind ? corpus.map((d) => [d.documentId, d.rawText]) : []);
+          for (const { documentId, startOffset, endOffset, ...row } of rows) {
+            const text = blind
+              ? (blindTexts.get(documentId) ?? "").slice(startOffset, endOffset).trim()
+              : row.text;
+            pool.push({ ...row, text });
+          }
         }
       } catch (err) {
         // fall through to keyword windows
@@ -362,6 +365,38 @@ export function searchRoutes(): Hono<AppEnv> {
   });
 
   return routes;
+}
+
+/** Every resume in the job. In blind mode its text is the masked one. */
+async function loadCorpus(db: Database, jobId: string, blind: boolean) {
+  const rows = await db
+    .select({
+      candidateId: candidates.id,
+      sourceFileKey: candidates.sourceFileKey,
+      name: candidateName,
+      documentId: documents.id,
+      rawText: documents.rawText,
+      layoutMeta: documents.layoutMeta,
+    })
+    .from(documents)
+    .innerJoin(candidates, eq(documents.candidateId, candidates.id))
+    .where(eq(candidates.jobId, jobId));
+  if (!blind) return rows;
+  return rows.map((r) => ({ ...r, rawText: blindSearchText(r.rawText, r.layoutMeta) }));
+}
+
+/** What to look up in the index; empty when a blind query only names someone. */
+function indexQuery(
+  query: string,
+  corpus: ReadonlyArray<{ name: string | null }>,
+  blind: boolean,
+): string {
+  return blind
+    ? blindQuery(
+        query,
+        corpus.map((d) => d.name),
+      )
+    : query;
 }
 
 /**

@@ -38,6 +38,11 @@ export default function BlindReviewPage() {
           changes.
         </li>
         <li>
+          In the API, <code>blind=1</code> also leaves the name, contact details, location and
+          profile links out of the parsed profile, and masks the candidate&apos;s name in quotes,
+          reasons and decision notes. Search and Ask read the masked resume.
+        </li>
+        <li>
           Scoring sends the model the masked text too, unless the job&apos;s{" "}
           <code>blindReviewDefault</code> is turned off through the API. It is on by default.
         </li>

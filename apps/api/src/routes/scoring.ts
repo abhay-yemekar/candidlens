@@ -1,6 +1,7 @@
-import { type Criterion, expandZip, weightedOverall } from "@candidlens/core";
+import { type Criterion, expandZip, storedHiddenText, weightedOverall } from "@candidlens/core";
 import {
   candidates as candidatesTable,
+  documents,
   evidence,
   rubrics,
   scores,
@@ -12,9 +13,10 @@ import {
   RunInProgressError,
   runBatch,
 } from "@candidlens/orchestrator";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import { ROLE_MIN, requireAuth } from "../auth.js";
+import { blindDocument, blindNote, candidateName, isBlind } from "../blind.js";
 import { type IngestResult, ingestBytes } from "../ingest.js";
 import { labelFromFileKey } from "../labels.js";
 import { captureException } from "../observability.js";
@@ -88,8 +90,8 @@ export async function runDetail(db: AppEnv["Variables"]["db"], runId: string) {
     if (owner) byCandidate.get(owner)?.evidence.push(e);
   }
 
-  // Uploaded-filename labels for the results UI. Callers pass blind=true to
-  // withhold them (they are identity cues).
+  // Uploaded-filename labels for the results UI. They are identity cues:
+  // blind review leaves them out (blindCandidates).
   const candidateFileRows = await db
     .select({ id: candidatesTable.id, fileKey: candidatesTable.sourceFileKey })
     .from(candidatesTable)
@@ -125,6 +127,60 @@ export async function runDetail(db: AppEnv["Variables"]["db"], runId: string) {
   });
 
   return { run, candidates };
+}
+
+type RunCandidates = NonNullable<Awaited<ReturnType<typeof runDetail>>>["candidates"];
+
+/**
+ * A run's candidates as blind review shows them. A run scored without blind
+ * review read the unmasked resume, so its quotes and reasons can name the
+ * person. Each quote becomes the same stretch of the masked resume, which is
+ * what the reviewer sees next to it.
+ */
+async function blindCandidates(
+  db: AppEnv["Variables"]["db"],
+  runCandidates: RunCandidates,
+): Promise<RunCandidates> {
+  if (runCandidates.length === 0) return [];
+  const rows = await db
+    .select({
+      candidateId: candidatesTable.id,
+      name: candidateName,
+      documentId: documents.id,
+      rawText: documents.rawText,
+      layoutMeta: documents.layoutMeta,
+    })
+    .from(candidatesTable)
+    .innerJoin(documents, eq(documents.candidateId, candidatesTable.id))
+    .where(
+      inArray(
+        candidatesTable.id,
+        runCandidates.map((c) => c.candidateId),
+      ),
+    );
+  const names = new Map(rows.map((r) => [r.candidateId, r.name]));
+  const texts = new Map(
+    rows.map((r) => [
+      r.documentId,
+      blindDocument(r.rawText, storedHiddenText(r.layoutMeta)?.spans ?? []),
+    ]),
+  );
+  return runCandidates.map((candidate) => {
+    const name = names.get(candidate.candidateId) ?? null;
+    return {
+      ...candidate,
+      label: null,
+      criteria: candidate.criteria.map((s) => ({
+        ...s,
+        rationale: s.rationale && blindNote(s.rationale, name),
+        overrideReason: s.overrideReason && blindNote(s.overrideReason, name),
+        evidence: s.evidence.map((e) => ({
+          ...e,
+          quotedText: (texts.get(e.documentId) ?? "").slice(e.startOffset, e.endOffset),
+        })),
+      })),
+    };
+  });
 }
 
 /** What stops a batch early on this server. */
@@ -206,10 +262,8 @@ export function scoringRoutes(): Hono<AppEnv> {
     if (!detail || detail.run.jobId !== job.id) {
       return c.json({ ok: false, error: "not_found" }, 404);
     }
-    // Blind review: labels are identity cues — withhold them server-side.
-    const blind = c.req.query("blind") === "1";
-    const candidates = blind
-      ? detail.candidates.map((c) => ({ ...c, label: null }))
+    const candidates = isBlind(c)
+      ? await blindCandidates(db, detail.candidates)
       : detail.candidates;
     return c.json({ ok: true, run: detail.run, candidates });
   });
